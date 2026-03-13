@@ -371,9 +371,9 @@ def create_kafka_event(camera_id: str, timestamp: float, detections: List[Dict[s
             'unix_timestamp': timestamp,
             'event_type': 'camera_observation',
             'location': location or {
-                'latitude': 41.8781,  # Default Chicago coordinates
-                'longitude': -87.6298,
-                'zone_id': '41.878_-87.630'
+                'latitude': 17.3850,  # Default Hyderabad coordinates
+                'longitude': 78.4867,
+                'zone_id': '17.385_78.487'
             },
             'detections': detections,
             'person_count': len(detections),

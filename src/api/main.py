@@ -250,14 +250,19 @@ def get_cached_predictions() -> List[Dict[str, Any]]:
 def create_sample_predictions() -> List[Dict[str, Any]]:
     """Create sample predictions for demonstration."""
     predictions = []
-    crime_types = ['THEFT', 'ASSAULT', 'BATTERY', 'BURGLARY', 'ROBBERY']
+    crime_types = ['THEFT', 'VEHICLE THEFT', 'CHAIN SNATCHING', 'ASSAULT', 'MOBILE SNATCHING', 'ROBBERY']
     
     for i in range(20):
-        lat = 41.88 + np.random.uniform(-0.1, 0.1)
-        lon = -87.63 + np.random.uniform(-0.1, 0.1)
+        lat = 17.3850 + np.random.uniform(-0.15, 0.15)
+        lon = 78.4867 + np.random.uniform(-0.20, 0.20)
         
         predictions.append({
-            'zone_id': f"zone_{i:03d}",
+            'zone_id': np.random.choice(["Charminar","LB Nagar","Koti","Dilsukhnagar",
+                                       "Secunderabad","Ameerpet","Abids","Uppal",
+                                       "Malakpet","Kukatpally","Mehdipatnam",
+                                       "Banjara Hills","Madhapur","Hitech City",
+                                       "Gachibowli","Begumpet","Miyapur","Kondapur",
+                                       "Jubilee Hills","Malkajgiri"]),
             'risk_score': np.random.uniform(0, 1),
             'predicted_crime_type': np.random.choice(crime_types),
             'confidence': np.random.uniform(0.7, 1.0),

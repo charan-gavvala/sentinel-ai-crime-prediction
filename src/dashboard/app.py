@@ -395,7 +395,7 @@ def render_header():
             </h1>
             <div style="font-family:'Rajdhani',sans-serif; color:#4a9bbe;
                         font-size:0.9rem; letter-spacing:2px; margin-top:2px;">
-                CHICAGO METROPOLITAN CRIME PREDICTION SYSTEM
+                HYDERABAD METROPOLITAN CRIME PREDICTION SYSTEM
             </div>
         </div>
         <div style="display:flex; gap:1rem; align-items:center;">
@@ -578,8 +578,8 @@ def render_sidebar():
         
         crime_types = st.multiselect(
             "CRIME FILTERS",
-            ["THEFT", "ASSAULT", "BATTERY", "BURGLARY", "ROBBERY"],
-            default=["THEFT", "ASSAULT", "BATTERY"]
+            ["THEFT", "VEHICLE THEFT", "CHAIN SNATCHING", "ASSAULT", "MOBILE SNATCHING", "ROBBERY", "CYBERCRIME", "FRAUD", "DRUG OFFENSE"],
+            default=["THEFT", "CHAIN SNATCHING", "VEHICLE THEFT"]
         )
         
         # Refresh button
@@ -644,8 +644,8 @@ def create_cinematic_heatmap():
     
     # Create folium map with dark theme
     m = folium.Map(
-        location=[41.88, -87.63],
-        zoom_start=11,
+        location=[17.3850, 78.4867],
+        zoom_start=12,
         tiles="CartoDB dark_matter",
         control_scale=True,
         zoom_control=False,
@@ -655,8 +655,8 @@ def create_cinematic_heatmap():
     # Generate heatmap data
     heat_data = []
     for i in range(500):
-        lat = 41.88 + np.random.uniform(-0.1, 0.1)
-        lon = -87.63 + np.random.uniform(-0.1, 0.1)
+        lat = 17.3850 + np.random.uniform(-0.15, 0.15)
+        lon = 78.4867 + np.random.uniform(-0.20, 0.20)
         intensity = np.random.uniform(0.3, 1.0)
         heat_data.append([lat, lon, intensity])
     
@@ -677,11 +677,26 @@ def create_cinematic_heatmap():
     
     # Add camera markers
     cameras = [
-        {'id': 'CAM-001', 'lat': 41.90, 'lon': -87.62, 'events': 234, 'risk': 0.8},
-        {'id': 'CAM-002', 'lat': 41.87, 'lon': -87.65, 'events': 189, 'risk': 0.6},
-        {'id': 'CAM-003', 'lat': 41.85, 'lon': -87.60, 'events': 156, 'risk': 0.4},
-        {'id': 'CAM-004', 'lat': 41.92, 'lon': -87.58, 'events': 201, 'risk': 0.7},
-        {'id': 'CAM-005', 'lat': 41.83, 'lon': -87.68, 'events': 178, 'risk': 0.5},
+        {"id":"CAM-HYD-001","lat":17.4156,"lon":78.4347,
+         "area":"Banjara Hills","risk":0.7,"events":189},
+        {"id":"CAM-HYD-002","lat":17.4486,"lon":78.3908,
+         "area":"Madhapur","risk":0.5,"events":145},
+        {"id":"CAM-HYD-003","lat":17.3616,"lon":78.4747,
+         "area":"Charminar","risk":0.9,"events":312},
+        {"id":"CAM-HYD-004","lat":17.4947,"lon":78.3996,
+         "area":"Kukatpally","risk":0.6,"events":201},
+        {"id":"CAM-HYD-005","lat":17.3469,"lon":78.5527,
+         "area":"LB Nagar","risk":0.8,"events":267},
+        {"id":"CAM-HYD-006","lat":17.4399,"lon":78.4983,
+         "area":"Secunderabad","risk":0.4,"events":134},
+        {"id":"CAM-HYD-007","lat":17.4374,"lon":78.4487,
+         "area":"Ameerpet","risk":0.6,"events":178},
+        {"id":"CAM-HYD-008","lat":17.4401,"lon":78.3489,
+         "area":"Gachibowli","risk":0.3,"events":98},
+        {"id":"CAM-HYD-009","lat":17.3616,"lon":78.4747,
+         "area":"Abids","risk":0.85,"events":289},
+        {"id":"CAM-HYD-010","lat":17.3773,"lon":78.4793,
+         "area":"Koti","risk":0.88,"events":301},
     ]
     
     for camera in cameras:
@@ -690,9 +705,10 @@ def create_cinematic_heatmap():
         popup_html = f"""
         <div style="font-family:'Share Tech Mono'; color:#e8f4f8;">
             <strong>{camera['id']}</strong><br>
+            Area: {camera['area']}<br>
             Location: {camera['lat']:.3f}, {camera['lon']:.3f}<br>
             Events: {camera['events']}<br>
-            Risk: {camera['risk']:.2f}
+            Risk Level: {camera['risk']:.1%}
         </div>
         """
         
@@ -855,9 +871,9 @@ def render_overview_tab():
         
         # Crime type data
         crime_data = {
-            'Crime Type': ['THEFT', 'ASSAULT', 'BATTERY', 'BURGLARY', 'ROBBERY'],
-            'Count': [423, 312, 289, 145, 78],
-            'Risk': [0.6, 0.8, 0.7, 0.9, 0.85]
+            'Crime Type': ['THEFT', 'VEHICLE THEFT', 'CHAIN SNATCHING', 'ASSAULT', 'MOBILE SNATCHING', 'ROBBERY'],
+            'Count': [4200, 2700, 1800, 1500, 1200, 900],
+            'Risk': [0.6, 0.7, 0.8, 0.8, 0.7, 0.85]
         }
         
         crime_df = pd.DataFrame(crime_data)
@@ -1031,9 +1047,14 @@ def render_predictions_tab():
     predictions = []
     for i in range(20):
         pred = {
-            'zone_id': f'ZONE-{i+1:03d}',
+            'zone_id': np.random.choice(["Charminar","LB Nagar","Koti","Dilsukhnagar",
+                                       "Secunderabad","Ameerpet","Abids","Uppal",
+                                       "Malakpet","Kukatpally","Mehdipatnam",
+                                       "Banjara Hills","Madhapur","Hitech City",
+                                       "Gachibowli","Begumpet","Miyapur","Kondapur",
+                                       "Jubilee Hills","Malkajgiri"]),
             'risk_score': np.random.uniform(0, 1),
-            'predicted_crime': np.random.choice(['THEFT', 'ASSAULT', 'BATTERY', 'BURGLARY']),
+            'predicted_crime': np.random.choice(['THEFT', 'VEHICLE THEFT', 'CHAIN SNATCHING', 'ASSAULT', 'MOBILE SNATCHING', 'ROBBERY']),
             'confidence': np.random.uniform(0.7, 1.0),
             'time_to_event': np.random.randint(15, 120)
         }

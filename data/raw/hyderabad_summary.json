@@ -1,0 +1,48 @@
+{
+  "total_records": 15000,
+  "date_range": {
+    "start": "2022-01-01 05:16:00",
+    "end": "2024-12-31 23:18:00"
+  },
+  "top_areas": {
+    "Charminar": 789,
+    "Tolichowki": 786,
+    "Hitech City": 783,
+    "Banjara Hills": 776,
+    "Ameerpet": 775,
+    "Begumpet": 765,
+    "Koti": 757,
+    "Abids": 757,
+    "Miyapur": 755,
+    "Dilsukhnagar": 749
+  },
+  "top_crime_types": {
+    "THEFT": 4056,
+    "VEHICLE THEFT": 2556,
+    "CHAIN SNATCHING": 2178,
+    "FRAUD": 1413,
+    "MOBILE SNATCHING": 1190,
+    "ROBBERY": 1050,
+    "CYBERCRIME": 965,
+    "ASSAULT": 955,
+    "HARASSMENT": 215,
+    "DRUNK DRIVING": 214
+  },
+  "arrest_rate": 22.47,
+  "festival_day_crimes": 181,
+  "weapon_usage_rate": 14.47,
+  "vehicle_involvement_rate": 30.25,
+  "average_severity": 0.553,
+  "police_zones": {
+    "Rachakonda": 2223,
+    "Cyberabad": 4498,
+    "Hyderabad": 7583,
+    "Secunderabad": 696
+  },
+  "weather_conditions": {
+    "Rain": 2272,
+    "Clear": 7519,
+    "Hot": 3725,
+    "Fog": 1484
+  }
+}
