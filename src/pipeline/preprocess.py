@@ -1,4 +1,4 @@
-"""Hyderabad Crime Dataset preprocessing pipeline."""
+"""Chicago Crime Dataset preprocessing pipeline."""
 
 import pandas as pd
 import numpy as np
@@ -14,48 +14,56 @@ from ..utils import Timer, setup_logging
 
 def load_and_clean(csv_path: Path) -> pd.DataFrame:
     """
-    Load and clean Hyderabad Crime CSV dataset.
+    Load and clean Chicago Crime CSV dataset.
     
     Args:
-        csv_path: Path to Hyderabad crime CSV
+        csv_path: Path to Chicago crime CSV
         
     Returns:
         Cleaned DataFrame
     """
-    logger.info(f"Loading Hyderabad crime data from {csv_path}")
+    logger.info(f"Loading Chicago crime data from {csv_path}")
     
     # Load CSV with dtype optimization
     dtypes = {
-        'incident_id': 'str',
-        'accused_count': 'int8',
-        'arrested': 'bool',
-        'weapon_used': 'bool',
-        'vehicle_involved': 'bool',
-        'severity': 'float32',
-        'is_festival_day': 'bool'
+        'ID': 'int32',
+        'Year': 'int16',
+        'Beat': 'int32',
+        'District': 'int16',
+        'Ward': 'int16',
+        'Community Area': 'int16',
+        'X Coordinate': 'float32',
+        'Y Coordinate': 'float32',
+        'Arrest': 'bool',
+        'Domestic': 'bool'
     }
     
     try:
         df = pd.read_csv(csv_path, dtype=dtypes, low_memory=False)
         logger.info(f"Loaded {len(df):,} records with {len(df.columns)} columns")
         
-        # Drop rows with missing latitude or longitude
+        # Drop rows with missing Latitude or Longitude
         initial_count = len(df)
-        df = df.dropna(subset=['latitude', 'longitude'])
+        df = df.dropna(subset=['Latitude', 'Longitude'])
         logger.info(f"Dropped {initial_count - len(df):,} rows with missing coordinates")
         
-        # Drop duplicate incident_id rows
+        # Drop duplicate ID rows
         initial_count = len(df)
-        df = df.drop_duplicates(subset=['incident_id'])
+        df = df.drop_duplicates(subset=['ID'])
         logger.info(f"Dropped {initial_count - len(df):,} duplicate rows")
         
-        # Parse 'date_time' column to datetime
-        df['date_time'] = pd.to_datetime(df['date_time'])
-        logger.info("Parsed date_time column to datetime")
+        # Parse 'Date' column to datetime
+        df['Date'] = pd.to_datetime(df['Date'], format='%m/%d/%Y %I:%M:%S %p')
+        logger.info("Parsed date column to datetime")
+        
+        # Filter to years 2015-2023 only
+        initial_count = len(df)
+        df = df[df['Year'].between(2015, 2023)]
+        logger.info(f"Filtered to {len(df):,} records from 2015-2023")
         
         # Basic validation
-        logger.info(f"Date range: {df['date_time'].min()} to {df['date_time'].max()}")
-        logger.info(f"Unique locations: {df[['latitude', 'longitude']].drop_duplicates().shape[0]:,}")
+        logger.info(f"Date range: {df['Date'].min()} to {df['Date'].max()}")
+        logger.info(f"Unique locations: {df[['Latitude', 'Longitude']].drop_duplicates().shape[0]:,}")
         
         return df
         
@@ -79,75 +87,96 @@ def extract_features(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
     
     # Temporal features
-    df['hour_of_day'] = df['date_time'].dt.hour  # 0-23
-    df['day_of_week'] = df['date_time'].dt.dayofweek  # 0=Monday, 6=Sunday
-    df['month'] = df['date_time'].dt.month  # 1-12
+    df['hour_of_day'] = df['Date'].dt.hour  # 0-23
+    df['day_of_week'] = df['Date'].dt.dayofweek  # 0=Monday, 6=Sunday
+    df['month'] = df['Date'].dt.month  # 1-12
     df['is_weekend'] = df['day_of_week'] >= 5  # Saturday, Sunday
     df['is_night'] = (df['hour_of_day'] < 6) | (df['hour_of_day'] >= 20)  # Night hours
     
-    # Spatial features - create zone_id by area name + coordinates
-    df['zone_id'] = df['area_name'] + '_' + df['latitude'].round(3).astype(str)
+    # Spatial features - create zone_id by rounding coordinates
+    df['zone_id'] = df['Latitude'].round(3).astype(str) + '_' + df['Longitude'].round(3).astype(str)
     
-    # Severity scoring (India-specific)
+    # Severity scoring
     severity_map = {
         # Violent crimes
-        'MURDER': 1.0,
+        'HOMICIDE': 1.0,
+        'CRIMINAL SEXUAL ASSAULT': 1.0,
         'ROBBERY': 0.9,
-        'CHAIN SNATCHING': 0.8,
-        'ASSAULT': 0.7,
-        'MOBILE SNATCHING': 0.6,
+        'ASSAULT': 0.8,
+        'BATTERY': 0.7,
         
         # Property crimes
-        'VEHICLE THEFT': 0.6,
-        'THEFT': 0.5,
         'BURGLARY': 0.6,
-        'HOUSE BREAKING': 0.7,
+        'MOTOR VEHICLE THEFT': 0.6,
+        'THEFT': 0.5,
         
         # Other crimes
-        'CYBERCRIME': 0.4,
-        'FRAUD': 0.3,
-        'DRUG OFFENSE': 0.5,
-        'HARASSMENT': 0.4,
-        'DRUNK DRIVING': 0.3,
-        'EVE TEASING': 0.4,
-        'KIDNAPPING': 0.9,
+        'ARSON': 0.8,
+        'CRIMINAL DAMAGE': 0.4,
+        'NARCOTICS': 0.5,
+        'PROSTITUTION': 0.3,
         
         # Default
-        'OTHER': 0.3
+        'OTHER OFFENSE': 0.3,
+        'PUBLIC PEACE VIOLATION': 0.2,
+        'WEAPONS VIOLATION': 0.7,
+        'OFFENSE INVOLVING CHILDREN': 0.6,
+        'STALKING': 0.5,
+        'DECEPTIVE PRACTICE': 0.3,
+        'LIQUOR LAW VIOLATION': 0.2,
+        'INTIMIDATION': 0.4,
+        'CONCEALED CARRY LICENSE VIOLATION': 0.6,
+        'KIDNAPPING': 0.9,
+        'INTERFERENCE WITH PUBLIC OFFICER': 0.5,
+        'AGGRAVATED GUN LICENSE VIOLATION': 0.7,
+        'NON-CRIMINAL': 0.1,
+        'NON - CRIMINAL': 0.1,
+        'DOMESTIC VIOLENCE': 0.8
     }
     
-    df['severity_score'] = df['crime_type'].map(severity_map).fillna(0.3)
+    df['severity_score'] = df['Primary Type'].map(severity_map).fillna(0.3)
     
-    # Crime categorization (India-specific categories)
+    # Crime categorization (12 standard categories)
     crime_category_map = {
         # Violent crimes
-        'MURDER': 'Homicide',
+        'HOMICIDE': 'Homicide',
+        'CRIMINAL SEXUAL ASSAULT': 'Sexual Assault',
         'ROBBERY': 'Robbery',
         'ASSAULT': 'Assault',
-        'CHAIN SNATCHING': 'Theft',
-        'MOBILE SNATCHING': 'Theft',
+        'BATTERY': 'Assault',
         'KIDNAPPING': 'Kidnapping',
         
         # Property crimes
-        'VEHICLE THEFT': 'Vehicle Theft',
+        'BURGLARY': 'Burglary',
+        'MOTOR VEHICLE THEFT': 'Vehicle Theft',
         'THEFT': 'Theft',
-        'HOUSE BREAKING': 'Burglary',
+        'ARSON': 'Arson',
         
         # Drug crimes
-        'DRUG OFFENSE': 'Drug Offense',
+        'NARCOTICS': 'Drug Offense',
         
         # Public order
-        'CYBERCRIME': 'Cyber Crime',
-        'FRAUD': 'Economic Offense',
-        'HARASSMENT': 'Public Order',
-        'DRUNK DRIVING': 'Regulatory',
-        'EVE TEASING': 'Public Order',
+        'CRIMINAL DAMAGE': 'Property Damage',
+        'WEAPONS VIOLATION': 'Weapon Offense',
+        'PUBLIC PEACE VIOLATION': 'Public Order',
+        'LIQUOR LAW VIOLATION': 'Regulatory',
+        'PROSTITUTION': 'Public Order',
         
         # Other
-        'OTHER': 'Other'
+        'OTHER OFFENSE': 'Other',
+        'OFFENSE INVOLVING CHILDREN': 'Other',
+        'STALKING': 'Other',
+        'DECEPTIVE PRACTICE': 'Other',
+        'INTIMIDATION': 'Other',
+        'CONCEALED CARRY LICENSE VIOLATION': 'Weapon Offense',
+        'INTERFERENCE WITH PUBLIC OFFICER': 'Other',
+        'AGGRAVATED GUN LICENSE VIOLATION': 'Weapon Offense',
+        'NON-CRIMINAL': 'Other',
+        'NON - CRIMINAL': 'Other',
+        'DOMESTIC VIOLENCE': 'Assault'
     }
     
-    df['crime_category'] = df['crime_type'].map(crime_category_map).fillna('Other')
+    df['crime_category'] = df['Primary Type'].map(crime_category_map).fillna('Other')
     
     # Log feature statistics
     logger.info(f"Extracted features:")
@@ -250,7 +279,7 @@ def populate_neo4j_from_csv(csv_path: Path, graph_builder: GraphBuilder, batch_s
     Populate Neo4j database from CSV data.
     
     Args:
-        csv_path: Path to Hyderabad crime CSV
+        csv_path: Path to Chicago crime CSV
         graph_builder: GraphBuilder instance
         batch_size: Batch size for insertion
     """
@@ -276,23 +305,23 @@ def populate_neo4j_from_csv(csv_path: Path, graph_builder: GraphBuilder, batch_s
             # Insert batch into Neo4j
             for _, row in batch_df.iterrows():
                 event_data = {
-                    'event_id': f"hyd_{row['incident_id']}",
-                    'crime_type': row['crime_type'],
+                    'event_id': f"chicago_{row['ID']}",
+                    'crime_type': row['Primary Type'],
                     'severity': row['risk_level'] if 'risk_level' in row else 'medium',
-                    'timestamp': row['date_time'].isoformat(),
-                    'latitude': row['latitude'],
-                    'longitude': row['longitude'],
-                    'arrest': row['arrested'],
-                    'area': row['area_name'],
-                    'police_station': row['police_station'],
-                    'police_zone': row['police_zone'],
-                    'severity_score': row['severity']
+                    'timestamp': row['Date'].isoformat(),
+                    'latitude': row['Latitude'],
+                    'longitude': row['Longitude'],
+                    'arrest': row['Arrest'],
+                    'domestic': row['Domestic'],
+                    'beat': row['Beat'],
+                    'district': row['District'],
+                    'ward': row['Ward']
                 }
                 
                 try:
                     graph_builder.add_crime_event(event_data)
                 except Exception as e:
-                    logger.warning(f"Failed to add event {row['incident_id']}: {e}")
+                    logger.warning(f"Failed to add event {row['ID']}: {e}")
         
         logger.info("Creating temporal and spatial edges...")
         
@@ -312,18 +341,19 @@ if __name__ == "__main__":
     setup_logging("INFO")
     
     # Test with sample data
-    csv_path = Path("data/raw/hyderabad_crimes_mock.csv")
+    csv_path = Path("data/raw/chicago_crime.csv")
     
     if not csv_path.exists():
-        logger.warning(f"Hyderabad crime data not found at {csv_path}")
-        logger.info("Run: python scripts/generate_hyderabad_mock.py")
+        logger.warning(f"Chicago crime data not found at {csv_path}")
+        logger.info("Please download from https://data.cityofchicago.org/Public-Safety/Crimes-2001-to-Present/ijzp-q8b2")
+        logger.info("and place in data/raw/chicago_crime.csv")
     else:
         try:
             # Load and clean
-            df_clean = load_and_clean(csv_path)
+            df = load_and_clean(csv_path)
             
             # Extract features
-            df_features = extract_features(df_clean)
+            df_features = extract_features(df)
             
             # Compute zone statistics
             zone_stats = compute_zone_statistics(df_features)
@@ -332,7 +362,7 @@ if __name__ == "__main__":
             processed_dir = Path("data/processed")
             processed_dir.mkdir(exist_ok=True)
             
-            df_features.to_csv(processed_dir / "hyderabad_crime_processed.csv", index=False)
+            df_features.to_csv(processed_dir / "chicago_crime_processed.csv", index=False)
             zone_stats.to_csv(processed_dir / "zone_statistics.csv", index=False)
             
             logger.info(f"Saved processed data to {processed_dir}")

@@ -352,13 +352,13 @@ def run_baseline_comparison():
     """Run complete baseline comparison."""
     logger.info("Starting baseline model comparison...")
     
-    # Load data (would use actual Hyderabad crime data)
+    # Load data (would use actual Chicago crime data)
     # For demonstration, create synthetic data
     from pathlib import Path
-    csv_path = Path("data/raw/hyderabad_crimes_mock.csv")
+    csv_path = Path("data/raw/chicago_crime.csv")
     
     if not csv_path.exists():
-        logger.warning("Hyderabad crime data not found, using synthetic data")
+        logger.warning("Chicago crime data not found, using synthetic data")
         # Create synthetic data
         np.random.seed(42)
         n_samples = 1000

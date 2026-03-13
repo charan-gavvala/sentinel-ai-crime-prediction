@@ -4,7 +4,7 @@ A cutting-edge, production-ready real-time crime prediction system featuring Gra
 
 ## 🎯 System Overview
 
-SENTINEL AI represents the fusion of advanced machine learning with military-grade intelligence visualization, providing real-time crime prediction and analysis for the Hyderabad metropolitan area.
+SENTINEL AI represents the fusion of advanced machine learning with military-grade intelligence visualization, providing real-time crime prediction and analysis for the Chicago metropolitan area.
 
 ### 🏗️ 5-Layer Architecture
 
@@ -12,7 +12,7 @@ SENTINEL AI represents the fusion of advanced machine learning with military-gra
 - 📹 CCTV cameras with real-time processing
 - 🔄 Apache Kafka streaming infrastructure
 - 🌤️ Weather API integration
-- 📊 Hyderabad Synthetic Dataset (15,000 records, calibrated to NCRB 2020-2022 statistics)
+- 📊 Chicago Crime Dataset (7.9M+ records)
 
 **Layer 2 - Stream Processing**:
 - 🖼️ OpenCV + YOLOv8 + MediaPipe pipeline
@@ -70,9 +70,9 @@ docker-compose up -d
 streamlit run src/dashboard/streamlit_app.py
 ```
 
-  4. **Generate mock data** (for testing):
+   **FastAPI Server**:
 ```bash
-python scripts/generate_hyderabad_mock.py
+python src/api/fastapi_app.py
 ```
 
 ## 📊 System Components

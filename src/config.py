@@ -78,25 +78,9 @@ class Config:
     DASHBOARD_SETTINGS = {
         "host": "localhost",
         "port": 8501,
-        "map_center": [17.3850, 78.4867],  # Hyderabad coordinates
+        "map_center": [41.8781, -87.6298],  # Chicago coordinates
         "map_zoom": 12
     }
-    
-    # Hyderabad city configuration
-    CITY_NAME = "Hyderabad"
-    CITY_STATE = "Telangana, India"
-    CITY_CENTER = (17.3850, 78.4867)
-    HYD_LAT_MIN = 17.20
-    HYD_LAT_MAX = 17.60
-    HYD_LON_MIN = 78.20
-    HYD_LON_MAX = 78.75
-    HYD_CSV = RAW_DATA_DIR / "hyderabad_crimes_mock.csv"
-    
-    # NCRB statistics for Telangana
-    NCRB_TOTAL_2020 = 135885
-    NCRB_TOTAL_2021 = 146131
-    NCRB_TOTAL_2022 = 151849
-    NCRB_CHARGESHEETING_RATE = 0.791
     
     @classmethod
     def get_device(cls) -> torch.device:
