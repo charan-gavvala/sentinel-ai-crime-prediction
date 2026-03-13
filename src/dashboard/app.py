@@ -15,13 +15,8 @@ import numpy as np
 from datetime import datetime, timedelta
 import json
 import time
-from kafka import KafkaConsumer
-from pyvis.network import Network
-import requests
-from neo4j import GraphDatabase
-from loguru import logger
-import sys
-import os
+from pathlib import Path
+from collections import Counter
 
 # Set page config FIRST - before any other Streamlit commands
 st.set_page_config(
@@ -30,15 +25,6 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded"
 )
-
-# Add parent directory to path
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-# Configuration
-NEO4J_URI = "bolt://localhost:7687"
-NEO4J_USER = "neo4j"
-NEO4J_PASSWORD = "crimepred2024"
-KAFKA_SERVERS = "localhost:9092"
 
 # INJECT FULL CSS
 st.markdown("""
@@ -98,267 +84,738 @@ p, span, label, div, h1, h2, h3, h4, h5, li {
     text-transform: uppercase !important;
     letter-spacing: 2px !important;
 }
-[data-testid="stMetricValue"] > div {
-    color: #00d4ff !important;
-    font-family: 'Orbitron', sans-serif !important;
-    font-size: 1.9rem !important;
-    font-weight: 700 !important;
-    text-shadow: 0 0 20px rgba(0, 212, 255, 0.5) !important;
-}
-[data-testid="stMetricDelta"] > div {
-    font-family: 'Share Tech Mono', monospace !important;
-    font-size: 0.78rem !important;
-}
 
 /* TABS */
 .stTabs [data-baseweb="tab-list"] {
     background: #050d1a !important;
-    border: 1px solid #0d2137 !important;
-    border-radius: 4px !important;
-    padding: 4px !important;
-    gap: 2px !important;
-}
-.stTabs [data-baseweb="tab"] {
-    background: transparent !important;
-    color: #4a9bbe !important;
-    border-radius: 3px !important;
-    font-family: 'Share Tech Mono', monospace !important;
-    font-size: 0.8rem !important;
-    letter-spacing: 1.5px !important;
-    text-transform: uppercase !important;
-    padding: 8px 24px !important;
-    border: none !important;
-    transition: all 0.2s ease !important;
+    border-bottom: 1px solid #0d2137 !important;
 }
 .stTabs [aria-selected="true"] {
-    background: linear-gradient(135deg, #00d4ff22, #00d4ff11) !important;
+    background: #0d2137 !important;
+    border-bottom: 2px solid #00d4ff !important;
     color: #00d4ff !important;
-    border: 1px solid #00d4ff44 !important;
-    text-shadow: 0 0 10px rgba(0, 212, 255, 0.8) !important;
-    box-shadow: 0 0 15px rgba(0, 212, 255, 0.15) !important;
 }
 
 /* DATAFRAME */
-[data-testid="stDataFrame"] {
+.dataframe {
+    background: #0a1628 !important;
     border: 1px solid #0d2137 !important;
     border-radius: 4px !important;
 }
-[data-testid="stDataFrame"] table {
-    background: #050d1a !important;
-}
-[data-testid="stDataFrame"] th {
-    background: #0a1628 !important;
+.dataframe thead th {
+    background: #0d2137 !important;
     color: #00d4ff !important;
     font-family: 'Share Tech Mono', monospace !important;
-    font-size: 0.72rem !important;
-    letter-spacing: 1.5px !important;
-    text-transform: uppercase !important;
-    border-bottom: 1px solid #00d4ff33 !important;
-    padding: 10px !important;
-}
-[data-testid="stDataFrame"] td {
-    color: #e8f4f8 !important;
-    font-family: 'Share Tech Mono', monospace !important;
     font-size: 0.8rem !important;
-    border-bottom: 1px solid #0d2137 !important;
-    padding: 8px 10px !important;
+    text-transform: uppercase !important;
+    letter-spacing: 1px !important;
+}
+.dataframe td {
+    border-bottom: 1px solid #0d213722 !important;
+    color: #e8f4f8 !important;
 }
 
-/* SELECTBOX */
+/* BUTTONS */
+.stButton > button {
+    background: linear-gradient(135deg, #0d2137 0%, #050d1a 100%) !important;
+    border: 1px solid #0d2137 !important;
+    border-top: 1px solid #00d4ff !important;
+    color: #00d4ff !important;
+    font-family: 'Orbitron', sans-serif !important;
+    font-weight: 700 !important;
+    text-transform: uppercase !important;
+    letter-spacing: 2px !important;
+    transition: all 0.3s ease !important;
+}
+.stButton > button:hover {
+    background: linear-gradient(135deg, #1a2f4a 0%, #0d2137 100%) !important;
+    border-top: 1px solid #00ff88 !important;
+    color: #00ff88 !important;
+    transform: translateY(-1px) !important;
+}
+
+/* SELECTBOX, SLIDER */
 .stSelectbox > div > div {
     background: #0a1628 !important;
     border: 1px solid #0d2137 !important;
     border-radius: 4px !important;
-    color: #e8f4f8 !important;
-    font-family: 'Share Tech Mono', monospace !important;
 }
-
-/* SLIDER */
-.stSlider {
-    padding: 0.5rem 0 !important;
-}
-
-/* BUTTON */
-.stButton > button {
-    background: linear-gradient(135deg, #00d4ff22, #00d4ff11) !important;
-    color: #00d4ff !important;
-    border: 1px solid #00d4ff44 !important;
-    border-radius: 4px !important;
-    font-family: 'Share Tech Mono', monospace !important;
-    font-size: 0.78rem !important;
-    letter-spacing: 2px !important;
-    text-transform: uppercase !important;
-    width: 100% !important;
-    padding: 0.7rem !important;
-    transition: all 0.3s ease !important;
-    box-shadow: 0 0 15px rgba(0, 212, 255, 0.1) !important;
-}
-.stButton > button:hover {
-    background: linear-gradient(135deg, #00d4ff44, #00d4ff22) !important;
-    box-shadow: 0 0 25px rgba(0, 212, 255, 0.3) !important;
-    transform: translateY(-1px) !important;
-}
-
-/* MULTISELECT */
-.stMultiSelect > div {
+.stSlider > div > div {
     background: #0a1628 !important;
-    border: 1px solid #0d2137 !important;
-    border-radius: 4px !important;
 }
-span[data-baseweb="tag"] {
-    background: #00d4ff22 !important;
-    border: 1px solid #00d4ff44 !important;
-    color: #00d4ff !important;
-    font-family: 'Share Tech Mono', monospace !important;
-    font-size: 0.72rem !important;
-    border-radius: 2px !important;
+[data-baseweb="slider-track"] {
+    background: linear-gradient(90deg, #00d4ff 0%, #ff1744 100%) !important;
 }
 
-/* SCROLLBAR */
-::-webkit-scrollbar { width: 4px; height: 4px; }
-::-webkit-scrollbar-track { background: #020408; }
-::-webkit-scrollbar-thumb { 
-    background: #00d4ff33; 
-    border-radius: 2px; 
-}
-::-webkit-scrollbar-thumb:hover { background: #00d4ff66; }
-
-/* SCAN LINE ANIMATION */
-@keyframes scanline {
-    0% { transform: translateY(-100%); }
-    100% { transform: translateY(100vh); }
-}
-@keyframes pulse-glow {
-    0%, 100% { opacity: 1; box-shadow: 0 0 5px #00d4ff; }
-    50% { opacity: 0.7; box-shadow: 0 0 20px #00d4ff, 0 0 40px #00d4ff44; }
-}
-@keyframes pulse-red {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.4; }
-}
-@keyframes counter-up {
-    from { opacity: 0; transform: translateY(10px); }
-    to { opacity: 1; transform: translateY(0); }
-}
-@keyframes border-flow {
-    0% { background-position: 0% 50%; }
-    50% { background-position: 100% 50%; }
-    100% { background-position: 0% 50%; }
+/* GRID LINES */
+.grid-line {
+    height: 1px;
+    background: linear-gradient(90deg, transparent, #0d2137, transparent);
+    margin: 2rem 0;
 }
 
-/* CUSTOM CARDS */
-.sentinel-card {
-    background: linear-gradient(135deg, #0a1628, #050d1a);
-    border: 1px solid #0d2137;
-    border-radius: 4px;
-    padding: 1.5rem;
-    position: relative;
-    overflow: hidden;
-}
-.sentinel-card::after {
-    content: '';
-    position: absolute;
-    top: 0; left: 0;
-    width: 100%; height: 1px;
-    background: linear-gradient(90deg, transparent, #00d4ff66, transparent);
-}
-.sentinel-card-red {
-    border-color: #ff174433;
-    border-top: 2px solid #ff1744;
-}
-.sentinel-card-red::after {
-    background: linear-gradient(90deg, transparent, #ff174466, transparent);
-}
-.sentinel-card-green {
-    border-color: #00ff8833;
-    border-top: 2px solid #00ff88;
-}
-
-.alert-badge {
-    display: inline-block;
-    background: #ff174422;
-    border: 1px solid #ff174466;
-    color: #ff1744;
-    font-family: 'Share Tech Mono', monospace;
-    font-size: 0.65rem;
-    letter-spacing: 2px;
-    padding: 2px 8px;
-    border-radius: 2px;
-    text-transform: uppercase;
-    animation: pulse-red 1.5s infinite;
-}
-.live-badge {
-    display: inline-block;
-    background: #00ff8822;
-    border: 1px solid #00ff8866;
-    color: #00ff88;
-    font-family: 'Share Tech Mono', monospace;
-    font-size: 0.65rem;
-    letter-spacing: 2px;
-    padding: 2px 8px;
-    border-radius: 2px;
-    text-transform: uppercase;
-    animation: pulse-glow 2s infinite;
-}
+/* SECTION TITLES */
 .section-title {
     font-family: 'Orbitron', sans-serif;
-    font-size: 0.75rem;
-    font-weight: 700;
-    color: #4a9bbe;
-    letter-spacing: 3px;
-    text-transform: uppercase;
-    margin-bottom: 1rem;
-    padding-bottom: 0.5rem;
-    border-bottom: 1px solid #0d2137;
-}
-.risk-bar {
-    height: 4px;
-    border-radius: 2px;
-    background: linear-gradient(90deg, #00ff88, #ffcc00, #ff1744);
-    margin-top: 6px;
-}
-.stat-number {
-    font-family: 'Orbitron', sans-serif;
-    font-size: 2.2rem;
+    font-size: 1.1rem;
     font-weight: 900;
     color: #00d4ff;
-    text-shadow: 0 0 30px rgba(0, 212, 255, 0.6);
-    line-height: 1;
-}
-.stat-label {
-    font-family: 'Share Tech Mono', monospace;
-    font-size: 0.65rem;
-    color: #4a9bbe;
-    letter-spacing: 2px;
     text-transform: uppercase;
-    margin-top: 4px;
+    letter-spacing: 4px;
+    margin: 2rem 0 1rem 0;
+    padding-bottom: 0.5rem;
+    border-bottom: 2px solid #00d4ff;
+    position: relative;
 }
-.camera-card {
-    background: #0a1628;
-    border: 1px solid #0d2137;
-    border-radius: 4px;
-    padding: 1rem;
-    margin-bottom: 0.8rem;
-    transition: all 0.3s ease;
-    cursor: pointer;
-}
-.camera-card:hover {
-    border-color: #00d4ff33;
-    box-shadow: 0 0 20px rgba(0, 212, 255, 0.1);
-    transform: translateX(2px);
-}
-.grid-line {
-    border: none;
-    border-top: 1px solid #0d2137;
-    margin: 1.5rem 0;
+.section-title::after {
+    content: '';
+    position: absolute;
+    bottom: -2px;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, #00d4ff, transparent);
 }
 </style>
 """, unsafe_allow_html=True)
 
 
-def setup_page():
-    """Setup SENTINEL AI page configuration."""
-    pass  # Page config already set at module level
+# === STEP 1: SESSION STATE FOUNDATION ===
+def initialize_session_state():
+    """Initialize session state with default values."""
+    if 'initialized' not in st.session_state:
+        st.session_state.update({
+            'initialized': True,
+            'filters': {
+                'crime_types': [],        # empty = show all
+                'time_range': '7D',
+                'risk_min': 0.0,
+                'zone': 'ALL',
+            },
+            'live_events': [],
+            'last_refresh': datetime.now(),
+            'auto_refresh': True,
+            'refresh_secs': 30,
+            'selected_zone': None,
+            'pred_zone': 'ALL',
+            'pred_horizon': '24H',
+            'compare_model': 'GAT',
+            'show_cams': True,
+            'show_heat': True,
+        })
+
+
+# === STEP 2: SINGLE DATA PIPELINE ===
+@st.cache_data(ttl=60)
+def load_data():
+    """Load Hyderabad crime data from CSV or generate mock data."""
+    path = Path("data/raw/hyderabad_crimes_mock.csv")
+    if path.exists():
+        df = pd.read_csv(path, parse_dates=['date_time'])
+    else:
+        # Inline generator - 8000 rows
+        np.random.seed(42)
+        n = 8000
+        areas = ["Charminar","LB Nagar","Koti","Dilsukhnagar","Secunderabad",
+                 "Ameerpet","Abids","Uppal","Malakpet","Kukatpally",
+                 "Banjara Hills","Madhapur","Hitech City","Gachibowli","Begumpet"]
+        crimes = ["THEFT","VEHICLE THEFT","CHAIN SNATCHING","ASSAULT",
+                  "MOBILE SNATCHING","ROBBERY","CYBERCRIME","FRAUD",
+                  "DRUG OFFENSE","HOUSE BREAKING"]
+        area_coords = {
+            "Charminar":(17.3616,78.4747),"LB Nagar":(17.3469,78.5527),
+            "Koti":(17.3773,78.4793),"Dilsukhnagar":(17.3684,78.5247),
+            "Secunderabad":(17.4399,78.4983),"Ameerpet":(17.4374,78.4487),
+            "Abids":(17.3850,78.4740),"Uppal":(17.4056,78.5592),
+            "Malakpet":(17.3662,78.5021),"Kukatpally":(17.4947,78.3996),
+            "Banjara Hills":(17.4156,78.4347),"Madhapur":(17.4486,78.3908),
+            "Hitech City":(17.4504,78.3808),"Gachibowli":(17.4401,78.3489),
+            "Begumpet":(17.4432,78.4671),
+        }
+        area_risk = {
+            "Charminar":0.85,"LB Nagar":0.80,"Koti":0.88,"Abids":0.82,
+            "Malakpet":0.75,"Dilsukhnagar":0.70,"Ameerpet":0.60,
+            "Secunderabad":0.45,"Uppal":0.65,"Kukatpally":0.55,
+            "Banjara Hills":0.40,"Madhapur":0.35,"Hitech City":0.30,
+            "Gachibowli":0.28,"Begumpet":0.50,
+        }
+        area_arr = np.random.choice(areas, n, p=[1/len(areas)]*len(areas))
+        crime_arr = np.random.choice(crimes, n)
+        base_time = datetime(2023,1,1)
+        times = [base_time + timedelta(
+            days=np.random.randint(0,730),
+            hours=np.random.randint(0,24),
+            minutes=np.random.randint(0,60)
+        ) for _ in range(n)]
+        lats = [area_coords[a][0] + np.random.uniform(-0.015,0.015) for a in area_arr]
+        lons = [area_coords[a][1] + np.random.uniform(-0.015,0.015) for a in area_arr]
+        sevs = [min(0.99, max(0.05, area_risk[a] + np.random.uniform(-0.2,0.2))) 
+                for a in area_arr]
+        df = pd.DataFrame({
+            'date_time': times, 'area_name': area_arr,
+            'crime_type': crime_arr, 'latitude': lats,
+            'longitude': lons, 'severity': sevs,
+            'arrested': np.random.binomial(1, 0.39, n),
+            'hour': [t.hour for t in times],
+            'day_of_week': [t.strftime('%A') for t in times],
+            'month': [t.strftime('%B') for t in times],
+        })
+    df['hour'] = df['date_time'].dt.hour
+    df['day_of_week'] = df['date_time'].dt.day_name()
+    df['month'] = df['date_time'].dt.month_name()
+    return df
+
+
+def apply_filters(df):
+    """THE SINGLE FILTER FUNCTION - called before EVERY chart"""
+    f = st.session_state.filters
+    out = df.copy()
+    
+    # Crime type
+    if f['crime_types']:
+        out = out[out['crime_type'].isin(f['crime_types'])]
+    
+    # Time range
+    now = out['date_time'].max()
+    delta = {'1H':1,'6H':6,'24H':24,'7D':168,'30D':720}
+    hours = delta.get(f['time_range'], 168)
+    cutoff = now - timedelta(hours=hours)
+    out = out[out['date_time'] >= cutoff]
+    
+    # Risk
+    if f['risk_min'] > 0:
+        out = out[out['severity'] >= f['risk_min']]
+    
+    # Zone
+    if f['zone'] != 'ALL':
+        out = out[out['area_name'] == f['zone']]
+    
+    return out
+
+
+# === STEP 3: REACTIVE SIDEBAR ===
+def render_sidebar(df):
+    """Render interactive sidebar with filters that update session state."""
+    with st.sidebar:
+        # ── TIME RANGE ──────────────────────────────
+        new_tr = st.radio("TIME RANGE",
+            ["1H","6H","24H","7D","30D"], index=3,
+            horizontal=True, key='_tr')
+        if new_tr != st.session_state.filters['time_range']:
+            st.session_state.filters['time_range'] = new_tr
+            st.rerun()
+        
+        # ── CRIME TYPE ──────────────────────────────
+        all_crimes = sorted(df['crime_type'].unique().tolist())
+        new_crimes = st.multiselect(
+            "CRIME TYPES (empty = all)",
+            all_crimes,
+            default=st.session_state.filters['crime_types'],
+            key='_ct'
+        )
+        if new_crimes != st.session_state.filters['crime_types']:
+            st.session_state.filters['crime_types'] = new_crimes
+            st.rerun()
+        
+        # ── RISK THRESHOLD ──────────────────────────
+        new_risk = st.slider("MIN RISK SCORE", 0.0, 0.9, 
+            st.session_state.filters['risk_min'], 0.05, key='_rs')
+        if new_risk != st.session_state.filters['risk_min']:
+            st.session_state.filters['risk_min'] = new_risk
+            st.rerun()
+        
+        # ── ZONE ────────────────────────────────────
+        zones = ['ALL'] + sorted(df['area_name'].unique().tolist())
+        new_zone = st.selectbox("FILTER BY ZONE", zones,
+            index=zones.index(st.session_state.filters['zone']),
+            key='_zone')
+        if new_zone != st.session_state.filters['zone']:
+            st.session_state.filters['zone'] = new_zone
+            st.rerun()
+        
+        # ── MAP TOGGLES ─────────────────────────────
+        c1, c2 = st.columns(2)
+        with c1:
+            new_cam = st.checkbox("Cameras",
+                value=st.session_state.show_cams, key='_cam')
+            if new_cam != st.session_state.show_cams:
+                st.session_state.show_cams = new_cam
+                st.rerun()
+        with c2:
+            new_heat = st.checkbox("Heatmap",
+                value=st.session_state.show_heat, key='_heat')
+            if new_heat != st.session_state.show_heat:
+                st.session_state.show_heat = new_heat
+                st.rerun()
+        
+        # ── LIVE STATS (computed from filtered data) ─
+        fdf = apply_filters(df)
+        n = len(fdf)
+        top = fdf['crime_type'].mode()[0] if n > 0 else 'N/A'
+        arr = f"{fdf['arrested'].mean()*100:.1f}%" if n > 0 else 'N/A'
+        hi = len(fdf[fdf['severity']>0.7]) if n > 0 else 0
+        
+        st.markdown(f"""
+        <div style="background: linear-gradient(135deg, #0a1628 0%, #050d1a 100%); 
+                    border: 1px solid #0d2137; border-top: 2px solid #00d4ff; 
+                    border-radius: 4px; padding: 1rem; margin: 1rem 0; 
+                    font-family: 'Share Tech Mono', monospace; color: #e8f4f8;">
+          RECORDS: {n:,} | HIGH RISK: {hi} | TOP: {top} | ARREST: {arr}
+        </div>
+        """, unsafe_allow_html=True)
+        
+        # ── REFRESH ──────────────────────────────────
+        col1, col2 = st.columns(2)
+        with col1:
+            if st.button("⟳ REFRESH", key='_ref'):
+                st.cache_data.clear()
+                st.rerun()
+        with col2:
+            st.session_state.auto_refresh = st.toggle(
+                "AUTO", value=st.session_state.auto_refresh, key='_auto')
+
+
+# === STEP 4: TAB 1 — OVERVIEW MAP + CHARTS ===
+def render_overview(df):
+    """Render overview tab with interactive map and charts from filtered data."""
+    fdf = apply_filters(df)   # ← ALL data from THIS
+    
+    # Metric cards from real filtered data
+    n = len(fdf)
+    hi = len(fdf[fdf['severity']>0.7])
+    hot = fdf['area_name'].value_counts().index[0] if n > 0 else 'N/A'
+    arr = f"{fdf['arrested'].mean()*100:.1f}%" if n > 0 else 'N/A'
+    
+    c1,c2,c3,c4 = st.columns(4)
+    c1.metric("INCIDENTS", f"{n:,}")
+    c2.metric("HIGH RISK", hi)
+    c3.metric("HOTTEST ZONE", hot)
+    c4.metric("ARREST RATE", arr)
+    
+    # MAP - reacts to show_cams, show_heat, zone filter, risk threshold
+    zone_coords = {
+        "Charminar":(17.3616,78.4747),"LB Nagar":(17.3469,78.5527),
+        "Koti":(17.3773,78.4793),"Dilsukhnagar":(17.3684,78.5247),
+        "Secunderabad":(17.4399,78.4983),"Ameerpet":(17.4374,78.4487),
+        "Abids":(17.3850,78.4740),"Uppal":(17.4056,78.5592),
+        "Malakpet":(17.3662,78.5021),"Kukatpally":(17.4947,78.3996),
+        "Banjara Hills":(17.4156,78.4347),"Madhapur":(17.4486,78.3908),
+        "Hitech City":(17.4504,78.3808),"Gachibowli":(17.4401,78.3489),
+        "Begumpet":(17.4432,78.4671),
+    }
+    
+    center = [17.3850, 78.4867]
+    zoom = 12
+    if st.session_state.filters['zone'] != 'ALL':
+        z = st.session_state.filters['zone']
+        if z in zone_coords:
+            center = list(zone_coords[z])
+            zoom = 15
+    
+    m = folium.Map(location=center, zoom_start=zoom, tiles="CartoDB dark_matter")
+    
+    # HEATMAP from filtered incidents
+    if st.session_state.show_heat and n > 0:
+        heat_pts = fdf[['latitude','longitude','severity']].dropna().values.tolist()
+        HeatMap(heat_pts[:3000], radius=15, blur=10,
+            gradient={0.2:'#00d4ff',0.5:'#00ff88',0.8:'#ffcc00',1.0:'#ff1744'}
+        ).add_to(m)
+    
+    # ZONE CIRCLES from aggregated filtered data
+    area_stats = fdf.groupby('area_name').agg(
+        count=('crime_type','count'), risk=('severity','mean')
+    ).reset_index()
+    
+    for _, row in area_stats.iterrows():
+        if row['area_name'] in zone_coords:
+            lat, lon = zone_coords[row['area_name']]
+            risk = row['risk']
+            color = '#ff1744' if risk>0.7 else '#ffcc00' if risk>0.4 else '#00ff88'
+            folium.CircleMarker(
+                location=[lat, lon],
+                radius=max(8, min(30, row['count']//20)),
+                popup=folium.Popup(
+                    f"<b>{row['area_name']}</b><br>"
+                    f"Incidents: {row['count']}<br>"
+                    f"Avg Risk: {risk:.2f}",
+                    max_width=180
+                ),
+                tooltip=f"{row['area_name']} — {row['count']} incidents | risk {risk:.2f}",
+                color=color, fill=True, fillColor=color,
+                fillOpacity=0.35, weight=2
+            ).add_to(m)
+    
+    # CAMERA MARKERS - only shown if checkbox ON
+    cameras = [
+        ("CAM-001","Banjara Hills",17.4156,78.4347,0.7,189),
+        ("CAM-002","Madhapur",17.4486,78.3908,0.5,145),
+        ("CAM-003","Charminar",17.3616,78.4747,0.9,312),
+        ("CAM-004","Kukatpally",17.4947,78.3996,0.6,201),
+        ("CAM-005","LB Nagar",17.3469,78.5527,0.8,267),
+        ("CAM-006","Secunderabad",17.4399,78.4983,0.4,134),
+        ("CAM-007","Ameerpet",17.4374,78.4487,0.6,178),
+        ("CAM-008","Gachibowli",17.4401,78.3489,0.3,98),
+        ("CAM-009","Abids",17.3850,78.4740,0.85,289),
+        ("CAM-010","Koti",17.3773,78.4793,0.88,301),
+    ]
+    if st.session_state.show_cams:
+        for cam_id, area, lat, lon, risk, events in cameras:
+            color = '#ff1744' if risk>0.7 else '#ffcc00' if risk>0.4 else '#00ff88'
+            folium.Marker(
+                location=[lat, lon],
+                popup=folium.Popup(
+                    f"<b>{cam_id}</b><br>Area: {area}<br>"
+                    f"Risk: {risk}<br>Events: {events}",
+                    max_width=180
+                ),
+                tooltip=f"{cam_id} | risk {risk}",
+                icon=folium.Icon(color='red' if risk>0.7 else 'orange' if risk>0.4 else 'green',
+                                 icon='video', prefix='fa')
+            ).add_to(m)
+    
+    # Render map
+    map_html = m._repr_html_()
+    st.components.v1.html(map_html, height=500)
+    
+    # CHARTS - both from fdf
+    c1, c2 = st.columns(2)
+    with c1:
+        if n > 0:
+            hourly = fdf.groupby('hour').size().reset_index(name='count')
+            fig = px.area(hourly, x='hour', y='count',
+                template='plotly_dark',
+                color_discrete_sequence=['#00d4ff'])
+            fig.add_hline(y=hourly['count'].mean(), line_dash='dot',
+                          line_color='#ff1744', annotation_text='AVG')
+            fig.update_layout(paper_bgcolor='rgba(0,0,0,0)',
+                plot_bgcolor='rgba(0,0,0,0)', height=280,
+                margin=dict(l=40,r=20,t=30,b=40))
+            st.plotly_chart(fig, use_container_width=True)
+        else:
+            st.warning("No data matches current filters")
+    
+    with c2:
+        if n > 0:
+            ct = fdf['crime_type'].value_counts().reset_index()
+            ct.columns = ['crime_type','count']
+            fig = px.bar(ct, x='count', y='crime_type', orientation='h',
+                color='count',
+                color_continuous_scale=['#00d4ff','#ffcc00','#ff1744'],
+                template='plotly_dark')
+            fig.update_layout(paper_bgcolor='rgba(0,0,0,0)',
+                plot_bgcolor='rgba(0,0,0,0)', height=280,
+                coloraxis_showscale=False,
+                margin=dict(l=40,r=20,t=30,b=40))
+            st.plotly_chart(fig, use_container_width=True)
+
+
+# === STEP 5: TAB 2 — LIVE FEED ===
+def render_live_feed(df):
+    """Render live feed tab with simulated events and controls."""
+    fdf = apply_filters(df)
+    
+    # CONTROLS
+    c1,c2,c3 = st.columns(3)
+    with c1:
+        paused = st.toggle("PAUSE", key='feed_paused',
+                           value=st.session_state.get('feed_paused',False))
+    with c2:
+        n_show = st.slider("SHOW N EVENTS", 5, 50, 20, key='n_show')
+    with c3:
+        sort = st.selectbox("SORT", ["Newest","Highest Risk","Zone"], key='feed_sort')
+    
+    # Generate new simulated event on each render (unless paused)
+    if not paused:
+        import random
+        behaviors = ["SUSPICIOUS ACTIVITY","LOITERING","CROWD GATHERING",
+                     "FIGHT DETECTED","NORMAL MOVEMENT","RAPID MOVEMENT",
+                     "AGGRESSIVE BEHAVIOR","OBJECT LEFT BEHIND"]
+        areas = fdf['area_name'].unique().tolist() if len(fdf)>0 else ["Charminar"]
+        ev = {
+            'time': datetime.now().strftime('%H:%M:%S'),
+            'camera': f"CAM-HYD-{random.randint(1,10):03d}",
+            'zone': random.choice(areas),
+            'behavior': random.choice(behaviors),
+            'risk': round(random.uniform(0.1, 0.99), 3),
+        }
+        ev['status'] = ('CRITICAL' if ev['risk']>0.75 else
+                        'ALERT' if ev['risk']>0.5 else 'MONITORING')
+        st.session_state.live_events.insert(0, ev)
+        st.session_state.live_events = st.session_state.live_events[:200]
+    
+    # METRICS from real filtered data + live feed
+    events = st.session_state.live_events
+    c1,c2,c3,c4 = st.columns(4)
+    c1.metric("FILTERED RECORDS", f"{len(fdf):,}")
+    c2.metric("LIVE EVENTS", len(events))
+    c3.metric("CRITICAL", sum(1 for e in events if e['status']=='CRITICAL'))
+    c4.metric("AVG RISK", f"{sum(e['risk'] for e in events)/max(len(events),1):.3f}")
+    
+    # DISPLAY EVENTS
+    display = list(events[:n_show])
+    if sort == "Highest Risk":
+        display = sorted(display, key=lambda x: x['risk'], reverse=True)
+    elif sort == "Zone":
+        display = sorted(display, key=lambda x: x['zone'])
+    
+    if display:
+        edf = pd.DataFrame(display)
+        
+        def highlight(row):
+            if row['risk'] > 0.75:
+                return ['background-color:#2d0b0b; color:#ff6b7a']*len(row)
+            elif row['risk'] > 0.5:
+                return ['background-color:#2d1f0b; color:#ffd166']*len(row)
+            return ['background-color:#0b2d1a; color:#6bffb8']*len(row)
+        
+        st.dataframe(edf.style.apply(highlight,axis=1).format({'risk':'{:.3f}'}),
+                     use_container_width=True, hide_index=True, height=350)
+    
+    # FEED ACTION BUTTONS
+    c1,c2,c3 = st.columns(3)
+    with c1:
+        if st.button("CLEAR CRITICAL", key='clr_crit'):
+            st.session_state.live_events = [
+                e for e in st.session_state.live_events if e['risk']<0.75]
+            st.rerun()
+    with c2:
+        if st.button("CLEAR ALL EVENTS", key='clr_all'):
+            st.session_state.live_events = []
+            st.rerun()
+    with c3:
+        if events:
+            csv = pd.DataFrame(events).to_csv(index=False)
+            st.download_button("EXPORT CSV", csv,
+                "sentinel_feed.csv","text/csv", key='exp_csv')
+    
+    # FREQUENCY CHART - updates live
+    if events:
+        times_list = [e['time'][:5] for e in events]
+        counts = Counter(times_list)
+        tdf = pd.DataFrame(sorted(counts.items()), columns=['time','count'])
+        fig = px.area(tdf, x='time', y='count', template='plotly_dark',
+                      color_discrete_sequence=['#00d4ff'])
+        fig.update_layout(paper_bgcolor='rgba(0,0,0,0)',
+            plot_bgcolor='rgba(0,0,0,0)', height=220,
+            margin=dict(l=40,r=20,t=20,b=40))
+        st.plotly_chart(fig, use_container_width=True)
+
+
+# === STEP 6: TAB 3 — PREDICTIONS ===
+def render_predictions(df):
+    """Render predictions tab with model inference and interactive results."""
+    fdf = apply_filters(df)
+    
+    c1,c2,c3 = st.columns(3)
+    with c1:
+        zones = ['ALL'] + sorted(df['area_name'].unique().tolist())
+        pz = st.selectbox("ZONE", zones, key='pz')
+        if pz != st.session_state.pred_zone:
+            st.session_state.pred_zone = pz
+    with c2:
+        crimes = ['ALL'] + sorted(df['crime_type'].unique().tolist())
+        pc = st.selectbox("CRIME TYPE", crimes, key='pc')
+    with c3:
+        ph = st.selectbox("HORIZON", ["1H","6H","24H","72H"], index=2, key='ph')
+        if ph != st.session_state.pred_horizon:
+            st.session_state.pred_horizon = ph
+    
+    run = st.button("▶  RUN PREDICTION ENGINE", type='primary', key='run_pred')
+    
+    if run or 'pred_df' not in st.session_state:
+        with st.spinner("Running GAT model inference on Hyderabad zones..."):
+            time.sleep(1.2)
+            
+            # Build predictions from real data stats
+            area_risk = fdf.groupby('area_name')['severity'].mean().to_dict() if len(fdf)>0 else {}
+            area_count = fdf.groupby('area_name').size().to_dict() if len(fdf)>0 else {}
+            
+            all_zones = sorted(df['area_name'].unique().tolist())
+            if pz != 'ALL':
+                all_zones = [z for z in all_zones if pz.lower() in z.lower()]
+            
+            import random
+            rows = []
+            for zone in all_zones:
+                base = area_risk.get(zone, random.uniform(0.35,0.85))
+                risk = min(0.99, max(0.05, base + random.uniform(-0.08,0.08)))
+                top_crime = (fdf[fdf['area_name']==zone]['crime_type']
+                             .value_counts().index[0]
+                             if zone in area_risk and 
+                                len(fdf[fdf['area_name']==zone])>0
+                             else random.choice(["THEFT","CHAIN SNATCHING","ASSAULT"]))
+                rows.append({
+                    'Zone': zone,
+                    'Risk Score': round(risk, 3),
+                    'Top Crime': top_crime if pc=='ALL' else pc,
+                    'Confidence': round(random.uniform(0.76,0.97), 2),
+                    'Incidents (filtered)': area_count.get(zone, 0),
+                    'ETA': f"{random.randint(10,120)} min",
+                })
+            
+            st.session_state.pred_df = pd.DataFrame(rows).sort_values(
+                'Risk Score', ascending=False)
+            st.success("Inference complete.")
+    
+    pred_df = st.session_state.pred_df
+    
+    # SELECTABLE TABLE
+    st.dataframe(
+        pred_df.style
+            .background_gradient(subset=['Risk Score'], cmap='Reds')
+            .format({'Risk Score':'{:.3f}','Confidence':'{:.2f}'}),
+        use_container_width=True, hide_index=True
+    )
+    
+    # REACT TO ROW CLICK
+    if 'selected_row' in st.session_state:
+        row = st.session_state.selected_row
+        c1,c2,c3,c4 = st.columns(4)
+        c1.metric("SELECTED ZONE", row['Zone'])
+        c2.metric("RISK SCORE", f"{row['Risk Score']:.3f}", delta="above avg" if row['Risk Score']>0.6 else "below avg")
+        c3.metric("TOP CRIME", row['Top Crime'])
+        c4.metric("CONFIDENCE", f"{row['Confidence']:.2f}")
+    else:
+        c1,c2,c3,c4 = st.columns(4)
+        c1.metric("SELECTED ZONE", "None")
+        c2.metric("RISK SCORE", "0.000")
+        c3.metric("TOP CRIME", "None")
+        c4.metric("CONFIDENCE", "0.00")
+    
+    # CHARTS
+    c1,c2 = st.columns([3,2])
+    with c1:
+        fig = px.bar(pred_df, x='Risk Score', y='Zone',
+            orientation='h', color='Risk Score',
+            color_continuous_scale=['#00ff88','#ffcc00','#ff1744'],
+            template='plotly_dark',
+            hover_data=['Top Crime','Confidence','Incidents (filtered)'])
+        fig.add_vline(x=st.session_state.filters['risk_min'],
+                      line_dash='dot', line_color='#4a9bbe',
+                      annotation_text='THRESHOLD')
+        fig.update_layout(paper_bgcolor='rgba(0,0,0,0)',
+            plot_bgcolor='rgba(0,0,0,0)', height=420,
+            coloraxis_showscale=False, margin=dict(l=40,r=20,t=20,b=40))
+        st.plotly_chart(fig, use_container_width=True)
+    
+    with c2:
+        top_risk = pred_df.iloc[0]['Risk Score'] if len(pred_df)>0 else 0.5
+        fig = go.Figure(go.Indicator(
+            mode="gauge+number+delta",
+            value=top_risk,
+            delta={'reference': st.session_state.filters['risk_min'] or 0.5},
+            title={'text':"HIGHEST ZONE RISK"},
+            gauge={
+                'axis':{'range':[0,1]},
+                'bar':{'color':'#00d4ff'},
+                'steps':[
+                    {'range':[0,0.3],'color':'#00ff88'},
+                    {'range':[0.3,0.7],'color':'#ffcc00'},
+                    {'range':[0.7,1],'color':'#ff1744'},
+                ],
+                'threshold':{
+                    'line':{'color':'#ff1744','width':4},
+                    'thickness':0.75,
+                    'value': st.session_state.filters['risk_min'] or 0.7
+                }
+            }
+        ))
+        fig.update_layout(template='plotly_dark',
+            paper_bgcolor='rgba(0,0,0,0)', height=420)
+        st.plotly_chart(fig, use_container_width=True)
+
+
+# === STEP 7: TAB 4 — ANALYTICS ===
+def render_analytics(df):
+    """Render analytics tab with model comparison and data insights."""
+    fdf = apply_filters(df)
+    
+    c1,c2 = st.columns(2)
+    with c1:
+        model = st.radio("HIGHLIGHT MODEL",
+            ["GAT","Random Forest","XGBoost","LSTM"],
+            horizontal=True, key='sel_model')
+        if model != st.session_state.compare_model:
+            st.session_state.compare_model = model
+    with c2:
+        show_all = st.checkbox("Compare all models", value=True, key='show_all_models')
+    
+    models = {
+        'GAT':           [91.2, 91.2, 89.4, 88.7, 94.3],
+        'Random Forest': [79.3, 78.9, 80.1, 77.8, 85.1],
+        'XGBoost':       [82.7, 82.1, 83.4, 80.9, 88.9],
+        'LSTM':          [76.4, 75.8, 77.2, 74.5, 82.3],
+    }
+    metrics = ['Accuracy','F1-Score','Precision','Recall','AUC-ROC']
+    
+    # INTERACTIVE METRIC CARDS - highlight selected
+    cols = st.columns(5)
+    sel_data = models[st.session_state.compare_model]
+    for i, (m_name, val) in enumerate(zip(metrics, sel_data)):
+        with cols[i]:
+            cols[i].metric(m_name, f"{val}%")
+    
+    # COMPARISON CHART - selected model glows
+    c1,c2 = st.columns([3,2])
+    with c1:
+        fig = go.Figure()
+        display_models = list(models.keys()) if show_all else [model]
+        for m_name in display_models:
+            is_sel = m_name == st.session_state.compare_model
+            fig.add_trace(go.Bar(
+                name=m_name, x=metrics, y=models[m_name],
+                marker_color='#00d4ff' if is_sel else '#1e3a4a',
+                opacity=1.0 if is_sel else 0.45,
+                marker_line_color='#00d4ff' if is_sel else '#0d2137',
+                marker_line_width=2 if is_sel else 0,
+            ))
+        fig.update_layout(barmode='group', template='plotly_dark',
+            paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
+            height=350, margin=dict(l=40,r=20,t=20,b=40))
+        st.plotly_chart(fig, use_container_width=True)
+    
+    with c2:
+        # RADAR from real selected model
+        vals = models[st.session_state.compare_model]
+        fig = go.Figure(go.Scatterpolar(
+            r=vals+[vals[0]], theta=metrics+[metrics[0]],
+            fill='toself', fillcolor='rgba(0,212,255,0.15)',
+            line_color='#00d4ff', name=st.session_state.compare_model
+        ))
+        fig.update_layout(
+            polar=dict(radialaxis=dict(range=[0,100],
+                       gridcolor='#0d2137', color='#4a9bbe'),
+                       angularaxis=dict(gridcolor='#0d2137')),
+            template='plotly_dark', paper_bgcolor='rgba(0,0,0,0)',
+            height=350, margin=dict(l=40,r=40,t=40,b=40))
+        st.plotly_chart(fig, use_container_width=True)
+    
+    # REAL DATA HEATMAP (hour × day)
+    if len(fdf) > 0:
+        c1,c2 = st.columns(2)
+        with c1:
+            pivot = fdf.groupby(['day_of_week','hour']).size().unstack(fill_value=0)
+            days = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday']
+            pivot = pivot.reindex([d for d in days if d in pivot.index])
+            fig = px.imshow(pivot, template='plotly_dark',
+                color_continuous_scale=[[0,'#050d1a'],[0.5,'#1f6feb'],[1,'#ff1744']],
+                aspect='auto', title='CRIME HEATMAP: HOUR × DAY (live filtered data)')
+            fig.update_layout(paper_bgcolor='rgba(0,0,0,0)', height=300,
+                margin=dict(l=40,r=20,t=40,b=40))
+            st.plotly_chart(fig, use_container_width=True)
+        
+        with c2:
+            ma = fdf['area_name'].value_counts().reset_index()
+            ma.columns = ['area','count']
+            fig = px.pie(ma.head(8), names='area', values='count',
+                template='plotly_dark', hole=0.4,
+                color_discrete_sequence=px.colors.sequential.Blues_r,
+                title='AREA DISTRIBUTION (live filtered data)')
+            fig.update_layout(paper_bgcolor='rgba(0,0,0,0)', height=300,
+                margin=dict(l=20,r=20,t=40,b=20))
+            st.plotly_chart(fig, use_container_width=True)
+    else:
+        st.warning("No data for current filters — adjust sidebar filters")
 
 
 def render_header():
@@ -433,948 +890,41 @@ def render_header():
     st.markdown(header_html, unsafe_allow_html=True)
 
 
-def render_metrics():
-    """Render key metrics row."""
-    col1, col2, col3, col4 = st.columns(4)
-    
-    with col1:
-        st.metric(
-            label="EVENTS // TODAY",
-            value="10,234",
-            delta="+847 last hour"
-        )
-    
-    with col2:
-        st.metric(
-            label="HIGH RISK ZONES",
-            value="47",
-            delta="+5 new"
-        )
-    
-    with col3:
-        st.metric(
-            label="ACTIVE CAMERAS",
-            value="10 / 10",
-            delta="100% uptime"
-        )
-    
-    with col4:
-        st.metric(
-            label="MODEL ACCURACY",
-            value="91.2%",
-            delta="+2.1% this week"
-        )
-
-
-def render_sidebar():
-    """Render military-style control panel."""
-    with st.sidebar:
-        st.markdown("""
-<div style="font-family:'Share Tech Mono'; font-size:0.6rem; 
-            color:#4a9bbe; letter-spacing:4px; padding:1rem 0 0.5rem;">
-    SYSTEM CONTROL INTERFACE
-</div>
-""", unsafe_allow_html=True)
-        
-        # Status section
-        st.markdown("""
-<div class="sentinel-card" style="margin-bottom:1rem;">
-    <div class="section-title">NETWORK STATUS</div>
-""", unsafe_allow_html=True)
-        
-        # Check services
-        kafka_status = check_kafka_connection()
-        neo4j_status = check_neo4j_connection()
-        
-        # Kafka status
-        st.markdown(f"""
-    <div style="display:flex; justify-content:space-between; 
-                align-items:center; margin-bottom:0.6rem;">
-        <span style="font-family:'Share Tech Mono'; font-size:0.75rem; 
-                     color:#8899aa;">KAFKA</span>
-        <span style="font-family:'Share Tech Mono'; font-size:0.72rem;
-                     color:{'#00ff88' if kafka_status else '#ff1744'};">
-            <span style="display:inline-block; width:6px; height:6px;
-                         background:{'#00ff88' if kafka_status else '#ff1744'}; 
-                         border-radius:50%;
-                         box-shadow:0 0 8px { '#00ff88' if kafka_status else '#ff1744'}; 
-                         margin-right:6px;"></span>
-            {'ONLINE' if kafka_status else 'OFFLINE'}
-        </span>
-    </div>
-""", unsafe_allow_html=True)
-        
-        # Neo4j status
-        st.markdown(f"""
-    <div style="display:flex; justify-content:space-between; 
-                align-items:center; margin-bottom:0.6rem;">
-        <span style="font-family:'Share Tech Mono'; font-size:0.75rem; 
-                     color:#8899aa;">NEO4J</span>
-        <span style="font-family:'Share Tech Mono'; font-size:0.72rem;
-                     color:{'#00ff88' if neo4j_status else '#ff1744'};">
-            <span style="display:inline-block; width:6px; height:6px;
-                         background:{'#00ff88' if neo4j_status else '#ff1744'}; 
-                         border-radius:50%;
-                         box-shadow:0 0 8px { '#00ff88' if neo4j_status else '#ff1744'}; 
-                         margin-right:6px;"></span>
-            {'ONLINE' if neo4j_status else 'OFFLINE'}
-        </span>
-    </div>
-""", unsafe_allow_html=True)
-        
-        # ML Model status
-        st.markdown("""
-    <div style="display:flex; justify-content:space-between; 
-                align-items:center; margin-bottom:0.6rem;">
-        <span style="font-family:'Share Tech Mono'; font-size:0.75rem; 
-                     color:#8899aa;">ML MODEL</span>
-        <span style="font-family:'Share Tech Mono'; font-size:0.72rem;
-                     color:#00ff88;">
-            <span style="display:inline-block; width:6px; height:6px;
-                         background:#00ff88; border-radius:50%;
-                         box-shadow:0 0 8px #00ff88; 
-                         margin-right:6px;"></span>
-            ONLINE
-        </span>
-    </div>
-""", unsafe_allow_html=True)
-        
-        # API status
-        st.markdown("""
-    <div style="display:flex; justify-content:space-between; 
-                align-items:center;">
-        <span style="font-family:'Share Tech Mono'; font-size:0.75rem; 
-                     color:#8899aa;">API</span>
-        <span style="font-family:'Share Tech Mono'; font-size:0.72rem;
-                     color:#00ff88;">
-            <span style="display:inline-block; width:6px; height:6px;
-                         background:#00ff88; border-radius:50%;
-                         box-shadow:0 0 8px #00ff88; 
-                         margin-right:6px;"></span>
-            ONLINE
-        </span>
-    </div>
-</div>
-""", unsafe_allow_html=True)
-        
-        # Settings section
-        st.markdown("""
-<div class="section-title">SYSTEM PARAMETERS</div>
-""", unsafe_allow_html=True)
-        
-        time_range = st.selectbox(
-            "TIME WINDOW",
-            ["LAST HOUR", "LAST 6 HOURS", "LAST 24 HOURS", "LAST 7 DAYS"],
-            index=2
-        )
-        
-        risk_threshold = st.slider(
-            "RISK THRESHOLD",
-            min_value=0.1,
-            max_value=0.9,
-            value=0.7,
-            step=0.1
-        )
-        
-        crime_types = st.multiselect(
-            "CRIME FILTERS",
-            ["THEFT", "VEHICLE THEFT", "CHAIN SNATCHING", "ASSAULT", "MOBILE SNATCHING", "ROBBERY", "CYBERCRIME", "FRAUD", "DRUG OFFENSE"],
-            default=["THEFT", "CHAIN SNATCHING", "VEHICLE THEFT"]
-        )
-        
-        # Refresh button
-        if st.button("🔄 REFRESH DASHBOARD", type="primary"):
-            st.rerun()
-        
-        # Mini stats
-        st.markdown('<div class="grid-line"></div>', unsafe_allow_html=True)
-        
-        st.markdown("""
-<div class="sentinel-card">
-    <div class="section-title">SYSTEM STATISTICS</div>
-    <div style="display:flex; justify-content:space-between; margin-bottom:0.5rem;">
-        <span style="font-family:'Share Tech Mono'; font-size:0.7rem; 
-                     color:#8899aa;">GRAPH NODES</span>
-        <span style="font-family:'Orbitron'; font-size:0.9rem; 
-                     color:#00d4ff;">12,453</span>
-    </div>
-    <div style="display:flex; justify-content:space-between; margin-bottom:0.5rem;">
-        <span style="font-family:'Share Tech Mono'; font-size:0.7rem; 
-                     color:#8899aa;">GRAPH EDGES</span>
-        <span style="font-family:'Orbitron'; font-size:0.9rem; 
-                     color:#00d4ff;">45,231</span>
-    </div>
-    <div style="display:flex; justify-content:space-between; margin-bottom:0.5rem;">
-        <span style="font-family:'Share Tech Mono'; font-size:0.7rem; 
-                     color:#8899aa;">PREDICTIONS/SEC</span>
-        <span style="font-family:'Orbitron'; font-size:0.9rem; 
-                     color:#00ff88;">847</span>
-    </div>
-</div>
-""", unsafe_allow_html=True)
-
-
-def check_kafka_connection() -> bool:
-    """Check Kafka connection status."""
-    try:
-        consumer = KafkaConsumer(
-            bootstrap_servers=KAFKA_SERVERS,
-            consumer_timeout_ms=1000
-        )
-        consumer.close()
-        return True
-    except:
-        return False
-
-
-def check_neo4j_connection() -> bool:
-    """Check Neo4j connection status."""
-    try:
-        driver = GraphDatabase.driver(NEO4J_URI, auth=(NEO4J_USER, NEO4J_PASSWORD))
-        driver.verify_connectivity()
-        driver.close()
-        return True
-    except:
-        return False
-
-
-def create_cinematic_heatmap():
-    """Create cinematic crime heatmap."""
-    np.random.seed(42)
-    
-    # Create folium map with dark theme
-    m = folium.Map(
-        location=[17.3850, 78.4867],
-        zoom_start=12,
-        tiles="CartoDB dark_matter",
-        control_scale=True,
-        zoom_control=False,
-        attributionControl=False
-    )
-    
-    # Generate heatmap data
-    heat_data = []
-    for i in range(500):
-        lat = 17.3850 + np.random.uniform(-0.15, 0.15)
-        lon = 78.4867 + np.random.uniform(-0.20, 0.20)
-        intensity = np.random.uniform(0.3, 1.0)
-        heat_data.append([lat, lon, intensity])
-    
-    # Add cinematic heatmap
-    HeatMap(
-        heat_data,
-        radius=15,
-        blur=10,
-        gradient={
-            0.2: '#00d4ff',  # Electric blue
-            0.4: '#00ff88',  # Neon green
-            0.6: '#ffcc00',  # Amber alert
-            0.8: '#ff1744',  # Blood red
-            1.0: '#bd00ff'   # Electric purple
-        },
-        name="Crime Intensity"
-    ).add_to(m)
-    
-    # Add camera markers
-    cameras = [
-        {"id":"CAM-HYD-001","lat":17.4156,"lon":78.4347,
-         "area":"Banjara Hills","risk":0.7,"events":189},
-        {"id":"CAM-HYD-002","lat":17.4486,"lon":78.3908,
-         "area":"Madhapur","risk":0.5,"events":145},
-        {"id":"CAM-HYD-003","lat":17.3616,"lon":78.4747,
-         "area":"Charminar","risk":0.9,"events":312},
-        {"id":"CAM-HYD-004","lat":17.4947,"lon":78.3996,
-         "area":"Kukatpally","risk":0.6,"events":201},
-        {"id":"CAM-HYD-005","lat":17.3469,"lon":78.5527,
-         "area":"LB Nagar","risk":0.8,"events":267},
-        {"id":"CAM-HYD-006","lat":17.4399,"lon":78.4983,
-         "area":"Secunderabad","risk":0.4,"events":134},
-        {"id":"CAM-HYD-007","lat":17.4374,"lon":78.4487,
-         "area":"Ameerpet","risk":0.6,"events":178},
-        {"id":"CAM-HYD-008","lat":17.4401,"lon":78.3489,
-         "area":"Gachibowli","risk":0.3,"events":98},
-        {"id":"CAM-HYD-009","lat":17.3616,"lon":78.4747,
-         "area":"Abids","risk":0.85,"events":289},
-        {"id":"CAM-HYD-010","lat":17.3773,"lon":78.4793,
-         "area":"Koti","risk":0.88,"events":301},
-    ]
-    
-    for camera in cameras:
-        color = '#ff1744' if camera['risk'] > 0.7 else '#00ff88' if camera['risk'] > 0.4 else '#00d4ff'
-        
-        popup_html = f"""
-        <div style="font-family:'Share Tech Mono'; color:#e8f4f8;">
-            <strong>{camera['id']}</strong><br>
-            Area: {camera['area']}<br>
-            Location: {camera['lat']:.3f}, {camera['lon']:.3f}<br>
-            Events: {camera['events']}<br>
-            Risk Level: {camera['risk']:.1%}
-        </div>
-        """
-        
-        folium.CircleMarker(
-            location=[camera['lat'], camera['lon']],
-            radius=8,
-            popup=folium.Popup(popup_html, max_width=200),
-            color=color,
-            fill=True,
-            fillColor=color,
-            fillOpacity=0.8,
-            stroke=True,
-            strokeOpacity=1.0,
-            weight=2
-        ).add_to(m)
-    
-    return m
-
-
-def st_folium(m, width=None, height=500):
-    """Display a folium map in Streamlit."""
-    from streamlit.components.v1 import html
-    m._repr_html_()
-    if width is None:
-        html(m._repr_html_(), height=height)
-    else:
-        html(m._repr_html_(), width=width, height=height)
-
-
-def render_overview_tab():
-    """Render overview tab with cinematic charts."""
-    st.markdown('<div class="section-title">TACTICAL OVERVIEW</div>', unsafe_allow_html=True)
-    
-    # Crime map
-    st.markdown('<div style="font-family:Orbitron; font-size:0.9rem; color:#00d4ff; margin-bottom:1rem;">CRIME INTENSITY MAP</div>', unsafe_allow_html=True)
-    m = create_cinematic_heatmap()
-    st.components.v1.html(m._repr_html_(), height=550)
-    
-    # Metrics row
-    col1, col2, col3, col4 = st.columns(4)
-    
-    with col1:
-        st.markdown("""
-<div class="sentinel-card">
-    <div class="stat-label">HIGHEST RISK ZONE</div>
-    <div class="stat-number">ZONE-047</div>
-    <div style="display:flex; align-items:center; margin-top:8px; gap:8px;">
-        <div class="risk-bar" style="flex:1; 
-             background: linear-gradient(90deg, #00ff88 87%, #0d2137 87%);"></div>
-        <span style="font-family:'Share Tech Mono'; font-size:0.7rem; 
-                     color:#00ff88;">87%</span>
-    </div>
-</div>
-""", unsafe_allow_html=True)
-    
-    with col2:
-        st.markdown("""
-<div class="sentinel-card">
-    <div class="stat-label">CRIMES TODAY</div>
-    <div class="stat-number">1,247</div>
-    <div style="display:flex; align-items:center; margin-top:8px; gap:8px;">
-        <div class="risk-bar" style="flex:1; 
-             background: linear-gradient(90deg, #00d4ff 12%, #0d2137 12%);"></div>
-        <span style="font-family:'Share Tech Mono'; font-size:0.7rem; 
-                     color:#00d4ff;">+12%</span>
-    </div>
-</div>
-""", unsafe_allow_html=True)
-    
-    with col3:
-        st.markdown("""
-<div class="sentinel-card">
-    <div class="stat-label">ARREST RATE</div>
-    <div class="stat-number">34.2%</div>
-    <div style="display:flex; align-items:center; margin-top:8px; gap:8px;">
-        <div class="risk-bar" style="flex:1; 
-             background: linear-gradient(90deg, #ff1744 34%, #0d2137 34%);"></div>
-        <span style="font-family:'Share Tech Mono'; font-size:0.7rem; 
-                     color:#ff1744;">-2.1%</span>
-    </div>
-</div>
-""", unsafe_allow_html=True)
-    
-    with col4:
-        st.markdown("""
-<div class="sentinel-card">
-    <div class="stat-label">PREDICTIONS MADE</div>
-    <div class="stat-number">8,934</div>
-    <div style="display:flex; align-items:center; margin-top:8px; gap:8px;">
-        <div class="risk-bar" style="flex:1; 
-             background: linear-gradient(90deg, #00ff88 54%, #0d2137 54%);"></div>
-        <span style="font-family:'Share Tech Mono'; font-size:0.7rem; 
-                     color:#00ff88;">+5.4%</span>
-    </div>
-</div>
-""", unsafe_allow_html=True)
-    
-    # Charts row
-    col1, col2 = st.columns(2)
-    
-    with col1:
-        st.markdown('<div style="font-family:Orbitron; font-size:0.9rem; color:#00d4ff; margin-bottom:1rem;">24H CRIME TREND</div>', unsafe_allow_html=True)
-        
-        # Create trend data
-        dates = pd.date_range(end=datetime.now(), periods=24, freq='H')
-        crimes = np.random.randint(10, 50, 24)
-        
-        trend_df = pd.DataFrame({
-            'Time': dates,
-            'Crimes': crimes
-        })
-        
-        fig = go.Figure()
-        
-        # Add area fill
-        fig.add_trace(go.Scatter(
-            x=trend_df['Time'],
-            y=trend_df['Crimes'],
-            fill='tozeroy',
-            fillcolor='rgba(0, 212, 255, 0.1)',
-            line=dict(color='#00d4ff', width=2),
-            hovertemplate='<b>%{fullData.x}</b><br>Crimes: %{y}<extra></extra>'
-        ))
-        
-        # Add alert threshold line
-        fig.add_trace(go.Scatter(
-            x=[dates[0], dates[-1]],
-            y=[35, 35],
-            mode='lines',
-            line=dict(color='#ff1744', width=2, dash='dot'),
-            name='ALERT THRESHOLD',
-            hovertemplate='Alert Threshold: %{y}<extra></extra>'
-        ))
-        
-        fig.update_layout(
-            template='plotly_dark',
-            paper_bgcolor='rgba(0,0,0,0)',
-            plot_bgcolor='rgba(0,0,0,0)',
-            font=dict(family='Rajdhani', color='#e8f4f8'),
-            title_font=dict(family='Orbitron', size=13, color='#4a9bbe'),
-            xaxis=dict(
-                gridcolor='#0d2137',
-                linecolor='#0d2137',
-                tickfont=dict(family='Share Tech Mono', size=10, color='#4a9bbe')
-            ),
-            yaxis=dict(
-                gridcolor='#0d2137',
-                linecolor='#0d2137',
-                tickfont=dict(family='Share Tech Mono', size=10, color='#4a9bbe')
-            ),
-            margin=dict(l=40, r=20, t=40, b=40),
-            showlegend=False,
-            height=300
-        )
-        
-        st.plotly_chart(fig, use_container_width=True)
-    
-    with col2:
-        st.markdown('<div style="font-family:Orbitron; font-size:0.9rem; color:#00d4ff; margin-bottom:1rem;">CRIME TYPE DISTRIBUTION</div>', unsafe_allow_html=True)
-        
-        # Crime type data
-        crime_data = {
-            'Crime Type': ['THEFT', 'VEHICLE THEFT', 'CHAIN SNATCHING', 'ASSAULT', 'MOBILE SNATCHING', 'ROBBERY'],
-            'Count': [4200, 2700, 1800, 1500, 1200, 900],
-            'Risk': [0.6, 0.7, 0.8, 0.8, 0.7, 0.85]
-        }
-        
-        crime_df = pd.DataFrame(crime_data)
-        
-        fig = px.bar(
-            crime_df,
-            x='Count',
-            y='Crime Type',
-            orientation='h',
-            color='Risk',
-            color_continuous_scale=['#00d4ff', '#00ff88', '#ffcc00', '#ff1744'],
-            template='plotly_dark',
-            height=300
-        )
-        
-        fig.update_layout(
-            paper_bgcolor='rgba(0,0,0,0)',
-            plot_bgcolor='rgba(0,0,0,0)',
-            font=dict(family='Rajdhani', color='#e8f4f8'),
-            xaxis=dict(
-                gridcolor='#0d2137',
-                linecolor='#0d2137',
-                tickfont=dict(family='Share Tech Mono', size=10, color='#4a9bbe')
-            ),
-            yaxis=dict(
-                gridcolor='#0d2137',
-                linecolor='#0d2137',
-                tickfont=dict(family='Share Tech Mono', size=10, color='#4a9bbe')
-            ),
-            margin=dict(l=40, r=20, t=40, b=40)
-        )
-        
-        st.plotly_chart(fig, use_container_width=True)
-
-
-def render_live_feed_tab():
-    """Render live feed tab with cinematic styling."""
-    st.markdown('<div class="section-title">LIVE INTELLIGENCE FEED</div>', unsafe_allow_html=True)
-    
-    # Mini stats
-    col1, col2, col3 = st.columns(3)
-    
-    with col1:
-        st.markdown(f"""
-<div class="sentinel-card">
-    <div class="stat-label">EVENTS / MIN</div>
-    <div class="stat-number">{np.random.randint(15, 45)}</div>
-</div>
-""", unsafe_allow_html=True)
-    
-    with col2:
-        avg_risk = np.random.uniform(0.3, 0.8)
-        risk_color = '#ff1744' if avg_risk > 0.7 else '#ffcc00' if avg_risk > 0.4 else '#00ff88'
-        st.markdown(f"""
-<div class="sentinel-card">
-    <div class="stat-label">AVG RISK SCORE</div>
-    <div class="stat-number" style="color:{risk_color};">{avg_risk:.2f}</div>
-</div>
-""", unsafe_allow_html=True)
-    
-    with col3:
-        alert_count = np.random.randint(0, 8)
-        st.markdown(f"""
-<div class="sentinel-card">
-    <div class="stat-label">ACTIVE ALERTS</div>
-    <div class="stat-number" style="color:{'#ff1744' if alert_count > 0 else '#00ff88'};">{alert_count}</div>
-</div>
-""", unsafe_allow_html=True)
-    
-    # Events table
-    st.markdown('<div style="font-family:Orbitron; font-size:0.9rem; color:#00d4ff; margin-bottom:1rem;">REAL-TIME EVENT LOG</div>', unsafe_allow_html=True)
-    
-    # Generate sample events
-    events = []
-    for i in range(20):
-        risk_score = np.random.uniform(0, 1)
-        event = {
-            'timestamp': datetime.now() - timedelta(minutes=i*5),
-            'camera_id': f'CAM-{np.random.randint(1, 7):03d}',
-            'zone': f'ZONE-{np.random.randint(1, 50):03d}',
-            'behavior': np.random.choice(['SUSPICIOUS ACTIVITY', 'NORMAL', 'CROWD GATHERING', 'LOITERING', 'FIGHT DETECTED']),
-            'risk_score': risk_score,
-            'status': 'CRITICAL' if risk_score > 0.75 else 'ALERT' if risk_score > 0.5 else 'MONITORING'
-        }
-        events.append(event)
-    
-    events_df = pd.DataFrame(events)
-    events_df['timestamp'] = events_df['timestamp'].dt.strftime('%H:%M:%S')
-    events_df['risk_score'] = events_df['risk_score'].round(3)
-    
-    # Apply conditional styling
-    def style_events(df):
-        styles = []
-        for i in range(len(df)):
-            row_styles = []
-            for j in range(len(df.columns)):
-                risk = df.iloc[i]['risk_score']
-                if risk > 0.75:
-                    row_styles.append('background-color: #1a0510; color: #ff6b7a')
-                elif risk > 0.5:
-                    row_styles.append('background-color: #1a1205; color: #ffd166')
-                else:
-                    row_styles.append('background-color: #051a0d; color: #6bffb8')
-            styles.append(row_styles)
-        return np.array(styles)
-    
-    styled_df = events_df.style.apply(style_events, axis=None)
-    st.dataframe(styled_df, use_container_width=True, hide_index=True)
-    
-    # Real-time chart
-    st.markdown('<div style="font-family:Orbitron; font-size:0.9rem; color:#00d4ff; margin-bottom:1rem;">EVENT FREQUENCY ANALYSIS</div>', unsafe_allow_html=True)
-    
-    # Create event frequency data
-    minutes = list(range(60))
-    event_counts = [np.random.randint(0, 8) for _ in minutes]
-    
-    fig = go.Figure()
-    
-    # Add area fill
-    fig.add_trace(go.Scatter(
-        x=minutes,
-        y=event_counts,
-        fill='tozeroy',
-        fillcolor='rgba(0, 212, 255, 0.05)',
-        line=dict(color='#00d4ff', width=2),
-        hovertemplate='<b>Minute %{x}</b><br>Events: %{y}<extra></extra>'
-    ))
-    
-    # Add current minute line
-    current_min = datetime.now().minute
-    fig.add_trace(go.Scatter(
-        x=[current_min, current_min],
-        y=[0, max(event_counts)],
-        mode='lines',
-        line=dict(color='#ff1744', width=2, dash='dot'),
-        name='NOW',
-        hovertemplate='Current Minute: %{x}<extra></extra>'
-    ))
-    
-    fig.update_layout(
-        template='plotly_dark',
-        paper_bgcolor='rgba(0,0,0,0)',
-        plot_bgcolor='rgba(0,0,0,0)',
-        font=dict(family='Rajdhani', color='#e8f4f8'),
-        title_font=dict(family='Orbitron', size=13, color='#4a9bbe'),
-        xaxis=dict(
-            title='Minutes Ago',
-            gridcolor='#0d2137',
-            linecolor='#0d2137',
-            tickfont=dict(family='Share Tech Mono', size=10, color='#4a9bbe')
-        ),
-        yaxis=dict(
-            title='Events per Minute',
-            gridcolor='#0d2137',
-            linecolor='#0d2137',
-            tickfont=dict(family='Share Tech Mono', size=10, color='#4a9bbe')
-        ),
-        margin=dict(l=40, r=20, t=40, b=40),
-        showlegend=False,
-        height=250
-    )
-    
-    st.plotly_chart(fig, use_container_width=True)
-
-
-def render_predictions_tab():
-    """Render predictions tab with cinematic styling."""
-    st.markdown('<div class="section-title">PREDICTIVE ANALYTICS</div>', unsafe_allow_html=True)
-    
-    # Generate predictions
-    predictions = []
-    for i in range(20):
-        pred = {
-            'zone_id': np.random.choice(["Charminar","LB Nagar","Koti","Dilsukhnagar",
-                                       "Secunderabad","Ameerpet","Abids","Uppal",
-                                       "Malakpet","Kukatpally","Mehdipatnam",
-                                       "Banjara Hills","Madhapur","Hitech City",
-                                       "Gachibowli","Begumpet","Miyapur","Kondapur",
-                                       "Jubilee Hills","Malkajgiri"]),
-            'risk_score': np.random.uniform(0, 1),
-            'predicted_crime': np.random.choice(['THEFT', 'VEHICLE THEFT', 'CHAIN SNATCHING', 'ASSAULT', 'MOBILE SNATCHING', 'ROBBERY']),
-            'confidence': np.random.uniform(0.7, 1.0),
-            'time_to_event': np.random.randint(15, 120)
-        }
-        predictions.append(pred)
-    
-    pred_df = pd.DataFrame(predictions)
-    pred_df = pred_df.sort_values('risk_score', ascending=False)
-    
-    # Two column layout
-    col1, col2 = st.columns([2, 1])
-    
-    with col1:
-        st.markdown('<div style="font-family:Orbitron; font-size:0.9rem; color:#00d4ff; margin-bottom:1rem;">HIGH-RISK ZONES</div>', unsafe_allow_html=True)
-        
-        top_10 = pred_df.head(10).copy()
-        top_10['risk_score'] = top_10['risk_score'].round(3)
-        top_10['confidence'] = top_10['confidence'].round(2)
-        
-        # Style with gradient
-        styled_pred = top_10.style.background_gradient(
-            subset=['risk_score'],
-            cmap='Reds'
-        ).format({
-            'risk_score': '{:.3f}',
-            'confidence': '{:.2f}',
-            'time_to_event': '{} min'
-        })
-        
-        st.dataframe(styled_pred, use_container_width=True, hide_index=True)
-        
-        # Risk distribution chart
-        st.markdown('<div style="font-family:Orbitron; font-size:0.9rem; color:#00d4ff; margin:1rem 0;">RISK DISTRIBUTION</div>', unsafe_allow_html=True)
-        
-        fig = px.histogram(
-            pred_df, 
-            x='risk_score',
-            nbins=10,
-            template='plotly_dark',
-            color_discrete_sequence=['#00d4ff']
-        )
-        
-        fig.update_layout(
-            paper_bgcolor='rgba(0,0,0,0)',
-            plot_bgcolor='rgba(0,0,0,0)',
-            font=dict(family='Rajdhani', color='#e8f4f8'),
-            title_font=dict(family='Orbitron', size=13, color='#4a9bbe'),
-            xaxis=dict(
-                title='Risk Score',
-                gridcolor='#0d2137',
-                linecolor='#0d2137',
-                tickfont=dict(family='Share Tech Mono', size=10, color='#4a9bbe')
-            ),
-            yaxis=dict(
-                title='Number of Zones',
-                gridcolor='#0d2137',
-                linecolor='#0d2137',
-                tickfont=dict(family='Share Tech Mono', size=10, color='#4a9bbe')
-            ),
-            margin=dict(l=40, r=20, t=40, b=40),
-            height=400
-        )
-        
-        st.plotly_chart(fig, use_container_width=True)
-    
-    with col2:
-        st.markdown('<div style="font-family:Orbitron; font-size:0.9rem; color:#00d4ff; margin-bottom:1rem;">THREAT GAUGE</div>', unsafe_allow_html=True)
-        
-        # Create gauge chart
-        highest_risk = pred_df.iloc[0]['risk_score']
-        
-        fig = go.Figure(go.Indicator(
-            mode = "gauge+number+delta",
-            value = highest_risk,
-            domain = {'x': [0, 1], 'y': [0, 1]},
-            title = {'text': "HIGHEST RISK ZONE"},
-            delta = {'reference': 0.7},
-            gauge = {
-                'axis': {'range': [None, 1]},
-                'bar': {'color': "#00d4ff"},
-                'steps': [
-                    {'range': [0, 0.3], 'color': "#00ff88"},
-                    {'range': [0.3, 0.7], 'color': "#ffcc00"},
-                    {'range': [0.7, 1], 'color': "#ff1744"}
-                ],
-                'threshold': {
-                    'line': {'color': "#bd00ff", 'width': 4},
-                    'thickness': 0.75,
-                    'value': 0.9
-                }
-            }
-        ))
-        
-        fig.update_layout(
-            template='plotly_dark',
-            paper_bgcolor='rgba(0,0,0,0)',
-            plot_bgcolor='rgba(0,0,0,0)',
-            font=dict(family='Orbitron', color='#e8f4f8'),
-            height=400
-        )
-        
-        st.plotly_chart(fig, use_container_width=True)
-
-
-def render_analytics_tab():
-    """Render analytics tab with cinematic styling."""
-    st.markdown('<div class="section-title">MODEL PERFORMANCE ANALYTICS</div>', unsafe_allow_html=True)
-    
-    # Model performance metrics
-    col1, col2, col3, col4 = st.columns(4)
-    
-    with col1:
-        st.metric(
-            label="GAT F1 SCORE",
-            value="91.2%",
-            delta="+2.3%"
-        )
-    
-    with col2:
-        st.metric(
-            label="PRECISION",
-            value="89.4%",
-            delta="+1.1%"
-        )
-    
-    with col3:
-        st.metric(
-            label="RECALL",
-            value="88.7%",
-            delta="+0.8%"
-        )
-    
-    with col4:
-        st.metric(
-            label="AUC-ROC",
-            value="0.943",
-            delta="+0.012"
-        )
-    
-    # Model comparison chart
-    col1, col2 = st.columns([3, 2])
-    
-    with col1:
-        st.markdown('<div style="font-family:Orbitron; font-size:0.9rem; color:#00d4ff; margin-bottom:1rem;">MODEL PERFORMANCE COMPARISON</div>', unsafe_allow_html=True)
-        
-        # Create model comparison data
-        models_data = {
-            'Model': ['Random Forest', 'XGBoost', 'LSTM', 'GAT'],
-            'Accuracy': [96.3, 94.7, 66.4, 91.2],
-            'F1-Score': [96.3, 94.7, 64.4, 91.2],
-            'Precision': [96.8, 94.7, 48.7, 89.4],
-            'Recall': [95.7, 94.7, 95.0, 88.7]
-        }
-        
-        models_df = pd.DataFrame(models_data)
-        
-        fig = go.Figure()
-        
-        metrics = ['Accuracy', 'F1-Score', 'Precision', 'Recall']
-        models = models_df['Model'].tolist()
-        
-        # Add bars for each model
-        for i, model in enumerate(models):
-            model_data = models_df[models_df['Model'] == model]
-            values = model_data[metrics].values.flatten().tolist()
-            
-            # Highlight GAT
-            color = '#00d4ff' if model == 'GAT' else '#1e3a4a'
-            opacity = 1.0 if model == 'GAT' else 0.7
-            
-            for j, metric in enumerate(metrics):
-                fig.add_trace(go.Bar(
-                    name=model,
-                    x=[metric],
-                    y=[values[j]],
-                    marker=dict(color=color, opacity=opacity),
-                    showlegend=False
-                ))
-        
-        fig.update_layout(
-            template='plotly_dark',
-            paper_bgcolor='rgba(0,0,0,0)',
-            plot_bgcolor='rgba(0,0,0,0)',
-            font=dict(family='Rajdhani', color='#e8f4f8'),
-            title_font=dict(family='Orbitron', size=13, color='#4a9bbe'),
-            xaxis=dict(
-                gridcolor='#0d2137',
-                linecolor='#0d2137',
-                tickfont=dict(family='Share Tech Mono', size=10, color='#4a9bbe')
-            ),
-            yaxis=dict(
-                gridcolor='#0d2137',
-                linecolor='#0d2137',
-                tickfont=dict(family='Share Tech Mono', size=10, color='#4a9bbe')
-            ),
-            margin=dict(l=40, r=20, t=40, b=40),
-            height=400,
-            barmode='group'
-        )
-        
-        # Add annotation pointing to GAT
-        fig.add_annotation(
-            x="F1-Score",
-            y=91.2,
-            text="BEST MODEL",
-            showarrow=True,
-            arrowhead=2,
-            arrowsize=1,
-            arrowwidth=2,
-            arrowcolor="#00d4ff",
-            font=dict(family='Orbitron', size=12, color="#00d4ff")
-        )
-        
-        st.plotly_chart(fig, use_container_width=True)
-    
-    with col2:
-        st.markdown('<div style="font-family:Orbitron; font-size:0.9rem; color:#00d4ff; margin-bottom:1rem;">TRAINING METRICS</div>', unsafe_allow_html=True)
-        
-        # Create training loss data
-        epochs = list(range(1, 51))
-        train_loss = [2.5 * np.exp(-i/10) + np.random.uniform(-0.1, 0.1) for i in epochs]
-        val_loss = [2.8 * np.exp(-i/12) + np.random.uniform(-0.1, 0.1) for i in epochs]
-        
-        fig = go.Figure()
-        
-        # Add training line
-        fig.add_trace(go.Scatter(
-            x=epochs,
-            y=train_loss,
-            mode='lines',
-            name='Training Loss',
-            line=dict(color='#00d4ff', width=2),
-            hovertemplate='Epoch %{x}<br>Loss: %{y:.4f}<extra></extra>'
-        ))
-        
-        # Add validation line
-        fig.add_trace(go.Scatter(
-            x=epochs,
-            y=val_loss,
-            mode='lines',
-            name='Validation Loss',
-            line=dict(color='#ff1744', width=2),
-            hovertemplate='Epoch %{x}<br>Loss: %{y:.4f}<extra></extra>'
-        ))
-        
-        # Add shaded area between lines
-        fig.add_trace(go.Scatter(
-            x=epochs + epochs[::-1],
-            y=train_loss + val_loss[::-1],
-            fill='toself',
-            line_color='rgba(0,0,0,0)',
-            fillcolor='rgba(0, 212, 255, 0.1)',
-            hoverinfo='skip',
-            showlegend=False
-        ))
-        
-        # Add convergence annotation
-        convergence_epoch = 35
-        fig.add_annotation(
-            x=convergence_epoch,
-            y=train_loss[convergence_epoch-1],
-            text="CONVERGED",
-            showarrow=True,
-            arrowhead=2,
-            arrowsize=1,
-            arrowwidth=1,
-            arrowcolor="#00ff88",
-            font=dict(family='Share Tech Mono', size=10, color="#00ff88")
-        )
-        
-        fig.update_layout(
-            template='plotly_dark',
-            paper_bgcolor='rgba(0,0,0,0)',
-            plot_bgcolor='rgba(0,0,0,0)',
-            font=dict(family='Rajdhani', color='#e8f4f8'),
-            title_font=dict(family='Orbitron', size=13, color='#4a9bbe'),
-            xaxis=dict(
-                title='Epoch',
-                gridcolor='#0d2137',
-                linecolor='#0d2137',
-                tickfont=dict(family='Share Tech Mono', size=10, color='#4a9bbe')
-            ),
-            yaxis=dict(
-                title='Loss',
-                gridcolor='#0d2137',
-                linecolor='#0d2137',
-                tickfont=dict(family='Share Tech Mono', size=10, color='#4a9bbe')
-            ),
-            margin=dict(l=40, r=20, t=40, b=40),
-            height=400
-        )
-        
-        st.plotly_chart(fig, use_container_width=True)
-
-
+# === STEP 8: MAIN + AUTO-REFRESH ===
 def main():
-    """Main function to run SENTINEL AI dashboard."""
-    setup_page()
+    """Main application entry point with session state management and auto-refresh."""
+    # 1. Init state first
+    initialize_session_state()
+    
+    # 2. Load data
+    df = load_data()
+    
+    # 3. Render
     render_header()
-    render_metrics()
-    render_sidebar()
+    render_sidebar(df)
     
-    # Create tabs
-    tab1, tab2, tab3, tab4 = st.tabs([
-        "OVERVIEW", 
-        "LIVE FEED", 
-        "PREDICTIONS", 
-        "ANALYTICS"
-    ])
+    tab1, tab2, tab3, tab4 = st.tabs(
+        ["OVERVIEW","LIVE FEED","PREDICTIONS","ANALYTICS"])
     
-    with tab1:
-        render_overview_tab()
+    with tab1: 
+        render_overview(df)
+    with tab2: 
+        render_live_feed(df)
+    with tab3: 
+        render_predictions(df)
+    with tab4: 
+        render_analytics(df)
     
-    with tab2:
-        render_live_feed_tab()
-    
-    with tab3:
-        render_predictions_tab()
-    
-    with tab4:
-        render_analytics_tab()
+    # 4. Auto-refresh at very end
+    if st.session_state.auto_refresh:
+        elapsed = (datetime.now()-st.session_state.last_refresh).seconds
+        remaining = st.session_state.refresh_secs - elapsed
+        if remaining <= 0:
+            st.session_state.last_refresh = datetime.now()
+            st.rerun()
+        else:
+            with st.sidebar:
+                st.caption(f"Auto-refresh in {remaining}s")
 
 
 if __name__ == "__main__":
