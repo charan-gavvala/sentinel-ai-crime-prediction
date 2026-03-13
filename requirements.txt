@@ -1,0 +1,38 @@
+# Computer Vision & ML
+opencv-python==4.9.0.80
+ultralytics==8.1.0
+mediapipe==0.10.9
+torch==2.2.0
+torch-geometric==2.5.0
+scikit-learn==1.4.0
+xgboost==2.0.3
+numpy==1.24.3
+pandas==2.0.3
+
+# Streaming & Big Data
+kafka-python==2.0.2
+pyspark==3.5.0
+neo4j==5.18.0
+
+# Web Framework & Dashboard
+fastapi==0.110.0
+uvicorn==0.28.0
+streamlit==1.32.0
+folium==0.16.0
+pyvis==0.3.2
+
+# Utilities
+loguru==0.7.2
+pathlib2==2.3.7
+python-dotenv==1.0.1
+requests==2.31.0
+pydantic==2.6.0
+
+# Database
+psycopg2-binary==2.9.9
+sqlalchemy==2.0.25
+
+# Visualization
+matplotlib==3.8.2
+seaborn==0.13.2
+plotly==5.19.0
